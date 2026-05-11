@@ -1,6 +1,0 @@
-# Copy to application-local.properties (ignored by git).
-# Same-machine: KDC + Library stub + Client
-# kdc.host=127.0.0.1
-# library.host=127.0.0.1
-# kdc.port=8888
-# library.port=9999
