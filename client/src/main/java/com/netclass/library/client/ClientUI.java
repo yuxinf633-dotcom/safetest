@@ -1,13 +1,19 @@
 package com.netclass.library.client;
 
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParser;
+import com.netclass.library.client.config.ClientSettings;
+import com.netclass.library.client.service.KerberosClientService;
+
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
-import java.util.ArrayList;
-import java.util.List;
+import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Kerberos 图书馆系统客户端 UI（Java Swing）
@@ -39,6 +45,8 @@ public class ClientUI extends JFrame {
     private final CardLayout cardLayout = new CardLayout();
     private final JPanel rootPanel = new JPanel(cardLayout);
 
+    private final KerberosClientService kerberos;
+
     private boolean hasTgt = false;
     private boolean hasSt = false;
 
@@ -60,6 +68,14 @@ public class ClientUI extends JFrame {
 
         rootPanel.add(buildLoginPage(), "LOGIN");
         rootPanel.add(buildMainPage(), "MAIN");
+
+        ClientSettings settings;
+        try {
+            settings = ClientSettings.load();
+        } catch (IOException e) {
+            throw new RuntimeException("无法加载 application.properties", e);
+        }
+        kerberos = new KerberosClientService(settings, this::appendLog);
 
         initStepPanel();
         refreshTicketPanel();
@@ -279,19 +295,37 @@ public class ClientUI extends JFrame {
             return;
         }
 
-        boolean ok = onAsReq(userId, pwd, isInternalNetwork());
-        if (!ok) {
-            loginHintLabel.setText("登录失败：ERR_AS_AUTH_FAILED");
-            return;
-        }
+        loginHintLabel.setText("正在连接 KDC（可能需要数次重试），请稍候…");
+        boolean internal = isInternalNetwork();
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() {
+                return onAsReq(userId, pwd, internal);
+            }
 
-        hasTgt = true;
-        setStepStatus(0, "成功");
-        setStepStatus(1, "成功");
-        refreshTicketPanel();
-        appendLog("登录成功，AS_REP 通过校验，已获取 Kc_tgs/TGT。");
-        statusBar.setText("已登录：用户 " + userId);
-        cardLayout.show(rootPanel, "MAIN");
+            @Override
+            protected void done() {
+                try {
+                    boolean ok = get();
+                    if (!ok) {
+                        loginHintLabel.setText("登录失败：ERR_AS_AUTH_FAILED（查看联调日志）");
+                        return;
+                    }
+                    hasTgt = true;
+                    setStepStatus(0, "成功");
+                    setStepStatus(1, "成功");
+                    refreshTicketPanel();
+                    appendLog("登录成功，AS_REP 通过校验，已获取 Kc_tgs/TGT。");
+                    statusBar.setText("已登录：用户 " + userId);
+                    cardLayout.show(rootPanel, "MAIN");
+                    loginHintLabel.setText("请输入账号口令并登录");
+                } catch (Exception e) {
+                    Throwable c = e.getCause() != null ? e.getCause() : e;
+                    loginHintLabel.setText("登录异常：" + c.getMessage());
+                    appendLog("登录异常: " + c.getMessage());
+                }
+            }
+        }.execute();
     }
 
     private void resetState() {
@@ -320,18 +354,36 @@ public class ClientUI extends JFrame {
         }
 
         appendLog("发送 AS_REQ，用户ID=" + userId + "，模式=" + networkModeBox.getSelectedItem());
-        boolean ok = onAsReq(userId, pwd, isInternalNetwork());
-        if (ok) {
-            hasTgt = true;
-            setStepStatus(0, "成功");
-            setStepStatus(1, "成功");
-            appendLog("AS_REP 接收成功，已获取 Kc_tgs 和 TGT。");
-            refreshTicketPanel();
-        } else {
-            setStepStatus(0, "失败");
-            setStepStatus(1, "失败");
-            appendLog("AS_REP 校验失败。");
-        }
+        boolean internal = isInternalNetwork();
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() {
+                return onAsReq(userId, pwd, internal);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    boolean ok = get();
+                    if (ok) {
+                        hasTgt = true;
+                        setStepStatus(0, "成功");
+                        setStepStatus(1, "成功");
+                        appendLog("AS_REP 接收成功，已获取 Kc_tgs 和 TGT。");
+                        refreshTicketPanel();
+                    } else {
+                        setStepStatus(0, "失败");
+                        setStepStatus(1, "失败");
+                        appendLog("AS_REP 校验失败。");
+                    }
+                } catch (Exception e) {
+                    setStepStatus(0, "失败");
+                    setStepStatus(1, "失败");
+                    Throwable c = e.getCause() != null ? e.getCause() : e;
+                    appendLog("AS 异常: " + c.getMessage());
+                }
+            }
+        }.execute();
     }
 
     private void runTgsReq() {
@@ -343,18 +395,36 @@ public class ClientUI extends JFrame {
         }
 
         appendLog("发送 TGS_REQ，使用 TGT 申请 ST。");
-        boolean ok = onTgsReq();
-        if (ok) {
-            hasSt = true;
-            setStepStatus(2, "成功");
-            setStepStatus(3, "成功");
-            appendLog("TGS_REP 接收成功，已获取 Kc_v 和 ST。");
-            refreshTicketPanel();
-        } else {
-            setStepStatus(2, "失败");
-            setStepStatus(3, "失败");
-            appendLog("TGS_REP 处理失败。");
-        }
+        boolean internal = isInternalNetwork();
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() {
+                return onTgsReq(internal);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    boolean ok = get();
+                    if (ok) {
+                        hasSt = true;
+                        setStepStatus(2, "成功");
+                        setStepStatus(3, "成功");
+                        appendLog("TGS_REP 接收成功，已获取 Kc_v 和 ST。");
+                        refreshTicketPanel();
+                    } else {
+                        setStepStatus(2, "失败");
+                        setStepStatus(3, "失败");
+                        appendLog("TGS_REP 处理失败。");
+                    }
+                } catch (Exception e) {
+                    setStepStatus(2, "失败");
+                    setStepStatus(3, "失败");
+                    Throwable c = e.getCause() != null ? e.getCause() : e;
+                    appendLog("TGS 异常: " + c.getMessage());
+                }
+            }
+        }.execute();
     }
 
     private void runApReq() {
@@ -369,18 +439,36 @@ public class ClientUI extends JFrame {
         Integer levelFilter = parseLevelFilter();
         appendLog("发送 AP_REQ，开始访问图书资源。关键字=" + (keyword.isEmpty() ? "无" : keyword)
                 + "，等级筛选=" + levelFilterBox.getSelectedItem());
-        ApResult result = onApReq(keyword, levelFilter);
-        if (result.success) {
-            setStepStatus(4, "成功");
-            setStepStatus(5, "成功");
-            resultArea.setText(result.payload);
-            appendLog("AP_REP 成功，返回资源数据。");
-        } else {
-            setStepStatus(4, "失败");
-            setStepStatus(5, "失败");
-            resultArea.setText("访问失败：ERR_PERMISSION_DENIED");
-            appendLog("AP_REP 失败，权限不足。");
-        }
+        boolean internal = isInternalNetwork();
+        new SwingWorker<ApResult, Void>() {
+            @Override
+            protected ApResult doInBackground() {
+                return onApReq(keyword, levelFilter, internal);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    ApResult result = get();
+                    if (result.success) {
+                        setStepStatus(4, "成功");
+                        setStepStatus(5, "成功");
+                        resultArea.setText(result.payload);
+                        appendLog("AP_REP 成功，返回资源数据。");
+                    } else {
+                        setStepStatus(4, "失败");
+                        setStepStatus(5, "失败");
+                        resultArea.setText(result.payload != null ? result.payload : "访问失败：ERR_PERMISSION_DENIED");
+                        appendLog("AP_REP 失败。");
+                    }
+                } catch (Exception e) {
+                    setStepStatus(4, "失败");
+                    setStepStatus(5, "失败");
+                    Throwable c = e.getCause() != null ? e.getCause() : e;
+                    appendLog("AP 异常: " + c.getMessage());
+                }
+            }
+        }.execute();
     }
 
     private Integer parseLevelFilter() {
@@ -421,30 +509,56 @@ public class ClientUI extends JFrame {
         return "内网".equals(networkModeBox.getSelectedItem());
     }
 
+    /** Safe to call from worker threads; marshals to EDT. */
     private void appendLog(String message) {
-        String line = "[" + LocalDateTime.now().format(TIME_FMT) + "] " + message;
-        logArea.append(line + System.lineSeparator());
-        logArea.setCaretPosition(logArea.getDocument().getLength());
+        SwingUtilities.invokeLater(() -> {
+            String line = "[" + LocalDateTime.now().format(TIME_FMT) + "] " + message;
+            logArea.append(line + System.lineSeparator());
+            logArea.setCaretPosition(logArea.getDocument().getLength());
+        });
     }
 
-    /**
-     * TODO: 接入真实 AS Socket 请求
-     */
     private boolean onAsReq(String userId, String password, boolean internal) {
-        return true;
+        try {
+            return kerberos.sendAsRequest(userId, password, internal);
+        } catch (Exception e) {
+            appendLog("AS 错误: " + e.getMessage());
+            return false;
+        }
     }
 
-    /**
-     * TODO: 接入真实 TGS Socket 请求
-     */
-    private boolean onTgsReq() {
-        return true;
+    private boolean onTgsReq(boolean internalNetwork) {
+        try {
+            return kerberos.sendTgsRequest(internalNetwork);
+        } catch (Exception e) {
+            appendLog("TGS 错误: " + e.getMessage());
+            return false;
+        }
     }
 
-    /**
-     * TODO: 接入真实 AP Socket 请求
-     */
-    private ApResult onApReq(String keyword, Integer levelFilter) {
+    private ApResult onApReq(String keyword, Integer levelFilter, boolean internalNetwork) {
+        if (kerberos.settings().mockEnabled()) {
+            return buildDemoApResult(keyword, levelFilter);
+        }
+        try {
+            String json = kerberos.sendApRequest(keyword, levelFilter, internalNetwork);
+            String pretty = prettyPrintJson(json);
+            return new ApResult(true, "AP_REP（解析前展示）：\n" + pretty);
+        } catch (Exception e) {
+            appendLog("AP 错误: " + e.getMessage());
+            return new ApResult(false, "访问失败：" + e.getMessage());
+        }
+    }
+
+    private static String prettyPrintJson(String json) {
+        try {
+            return new GsonBuilder().setPrettyPrinting().create().toJson(JsonParser.parseString(json));
+        } catch (Exception e) {
+            return json;
+        }
+    }
+
+    private ApResult buildDemoApResult(String keyword, Integer levelFilter) {
         List<Book> filtered = new ArrayList<>();
         String keywordLower = keyword == null ? "" : keyword.toLowerCase();
         for (Book book : demoBooks) {
@@ -457,7 +571,7 @@ public class ClientUI extends JFrame {
             }
         }
 
-        StringBuilder payload = new StringBuilder("资源访问成功：\n");
+        StringBuilder payload = new StringBuilder("资源访问成功（本地演示）：\n");
         if (filtered.isEmpty()) {
             payload.append("未命中任何资源，请调整关键字或等级筛选。\n");
         } else {

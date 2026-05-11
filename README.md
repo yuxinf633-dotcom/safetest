@@ -18,17 +18,43 @@ mvn -q clean verify
 
 运行客户端（Swing UI）：
 
+**必须先在本仓库根目录安装一次多模块**（把 `common-utils` 装进本机 `~/.m2`），再在 `client` 里启动：
+
 ```bash
+cd /path/to/net_class
+mvn clean install -q
 cd client
-mvn -q exec:java
+mvn exec:java
 ```
 
-运行 KDC / 图书馆服务端占位入口：
+也可**始终在根目录**一条命令启动客户端（自动编译依赖模块）：
 
 ```bash
-cd kdc && mvn -q exec:java
-cd ../server && mvn -q exec:java
+cd /path/to/net_class
+mvn -pl client -am exec:java
 ```
+
+PowerShell 5.x：分行执行，或用分号 `cd D:\python_code\net_class; mvn -pl client -am exec:java`。
+
+客户端已从 `application.properties` 读取 KDC / 图书馆地址、超时与 **`protocol.key.hex`**（须与 KDC、Server 一致）。联调前若暂无服务端，可将 **`client.mock.enabled=true`** 以保留本地演示书目逻辑。
+
+运行 KDC（可先验证与王楠客户端 AS/TGS 握手；骨架见 `docs/COLLAB_KDC.md`）：
+
+```bash
+cd /path/to/net_class
+mvn -pl kdc -am package -q
+cd kdc
+mvn exec:java
+```
+
+运行图书馆服务端占位入口：
+
+```bash
+cd ../server
+mvn exec:java
+```
+
+（PowerShell 5.x 同理：用换行或 `;` 分隔，勿用 `&&`。）
 
 ## Git 分支约定（摘要）
 

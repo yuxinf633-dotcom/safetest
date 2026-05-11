@@ -22,5 +22,10 @@ Thumbs.db
 *.tmp
 *.swp
 
+# Per-machine client/KDC overrides (do not commit real lab IPs)
+client/src/main/resources/application-local.properties
+kdc/src/main/resources/application-local.properties
+server/src/main/resources/application-local.properties
+
 *.class
 *.lnk
