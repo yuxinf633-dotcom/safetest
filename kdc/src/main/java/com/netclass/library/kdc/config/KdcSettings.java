@@ -12,12 +12,23 @@ public final class KdcSettings {
     private final int bindPort;
     private final int frameMaxBytes;
     private final byte[] protocolKey;
+    private final byte[] tgsMasterKey;
+    private final byte[] libraryMasterKey;
 
-    private KdcSettings(String bindHost, int bindPort, int frameMaxBytes, byte[] protocolKey) {
+    private KdcSettings(
+            String bindHost,
+            int bindPort,
+            int frameMaxBytes,
+            byte[] protocolKey,
+            byte[] tgsMasterKey,
+            byte[] libraryMasterKey
+    ) {
         this.bindHost = bindHost;
         this.bindPort = bindPort;
         this.frameMaxBytes = frameMaxBytes;
         this.protocolKey = protocolKey;
+        this.tgsMasterKey = tgsMasterKey;
+        this.libraryMasterKey = libraryMasterKey;
     }
 
     public static KdcSettings load() throws IOException {
@@ -39,7 +50,20 @@ public final class KdcSettings {
         String keyHex = p.getProperty(
                 "protocol.key.hex",
                 "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90");
-        return new KdcSettings(bindHost, bindPort, frameMax, HeaderMac.parseProtocolKeyHex(keyHex));
+        String tgsHex = p.getProperty(
+                "kdc.tgs.master.key.hex",
+                "c1c2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90");
+        String libHex = p.getProperty(
+                "kdc.library.master.key.hex",
+                "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90");
+        return new KdcSettings(
+                bindHost,
+                bindPort,
+                frameMax,
+                HeaderMac.parseProtocolKeyHex(keyHex),
+                HeaderMac.parseProtocolKeyHex(tgsHex),
+                HeaderMac.parseProtocolKeyHex(libHex)
+        );
     }
 
     public String bindHost() {
@@ -56,5 +80,15 @@ public final class KdcSettings {
 
     public byte[] protocolKey() {
         return protocolKey;
+    }
+
+    /** AES-256 key used to encrypt TGT blobs (TGS leg). */
+    public byte[] tgsMasterKey() {
+        return tgsMasterKey;
+    }
+
+    /** AES-256 key shared with Library Server for ST encryption. */
+    public byte[] libraryMasterKey() {
+        return libraryMasterKey;
     }
 }
