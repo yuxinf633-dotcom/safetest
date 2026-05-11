@@ -10,7 +10,6 @@ import com.netclass.library.kdc.crypto.Aes256CbcPkcs5;
 import com.netclass.library.kdc.directory.InMemoryKdcDirectory;
 import com.netclass.library.kdc.directory.KdcUserRecord;
 
-import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -86,7 +85,7 @@ public final class KdcClientSession implements Runnable {
                     responsePayload,
                     settings.protocolKey()
             );
-            writeAll(s.getOutputStream(), outFrame);
+            WireFraming.writeFrame(s.getOutputStream(), outFrame);
             System.out.println("[KDC] handled msgType=0x" + Integer.toHexString(msgType & 0xff)
                     + " -> 0x" + Integer.toHexString(responseMsgType & 0xff) + " seq=" + seq);
         } catch (SecurityException e) {
@@ -308,8 +307,4 @@ public final class KdcClientSession implements Runnable {
                 + (text.length() > n ? "..." : ""));
     }
 
-    private static void writeAll(OutputStream out, byte[] data) throws java.io.IOException {
-        out.write(data);
-        out.flush();
-    }
 }

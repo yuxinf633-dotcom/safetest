@@ -38,6 +38,8 @@ public class ClientUI extends JFrame {
 
     private final JTextArea resultArea = new JTextArea();
     private final JTextArea logArea = new JTextArea();
+    /** 登录页可见，与 {@link #logArea} 同步写入，便于登录失败时排错 */
+    private final JTextArea loginLogArea = new JTextArea();
     private final JLabel statusBar = new JLabel("未登录");
     private final JTextField keywordField = new JTextField();
     private final JComboBox<String> levelFilterBox = new JComboBox<>(new String[]{"全部等级", "Level 1", "Level 2", "Level 3"});
@@ -83,7 +85,7 @@ public class ClientUI extends JFrame {
     }
 
     private JPanel buildLoginPage() {
-        JPanel wrapper = new JPanel(new GridBagLayout());
+        JPanel wrapper = new JPanel(new BorderLayout(0, 12));
         wrapper.setBorder(new EmptyBorder(20, 20, 20, 20));
 
         JPanel panel = new JPanel(new GridBagLayout());
@@ -140,7 +142,18 @@ public class ClientUI extends JFrame {
         loginHintLabel.setForeground(new Color(70, 70, 70));
         panel.add(loginHintLabel, gbc);
 
-        wrapper.add(panel);
+        JPanel logWrap = new JPanel(new BorderLayout());
+        logWrap.setBorder(BorderFactory.createTitledBorder("联调日志（登录失败时在此查看）"));
+        loginLogArea.setRows(12);
+        loginLogArea.setColumns(80);
+        loginLogArea.setEditable(false);
+        loginLogArea.setLineWrap(true);
+        loginLogArea.setWrapStyleWord(true);
+        loginLogArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        logWrap.add(new JScrollPane(loginLogArea), BorderLayout.CENTER);
+
+        wrapper.add(panel, BorderLayout.NORTH);
+        wrapper.add(logWrap, BorderLayout.CENTER);
         return wrapper;
     }
 
@@ -308,7 +321,7 @@ public class ClientUI extends JFrame {
                 try {
                     boolean ok = get();
                     if (!ok) {
-                        loginHintLabel.setText("登录失败：ERR_AS_AUTH_FAILED（查看联调日志）");
+                        loginHintLabel.setText("登录失败：" + kerberos.describeAsRepFailure());
                         return;
                     }
                     hasTgt = true;
@@ -335,6 +348,7 @@ public class ClientUI extends JFrame {
         refreshTicketPanel();
         resultArea.setText("");
         logArea.setText("");
+        loginLogArea.setText("");
         statusBar.setText("未登录");
         appendLog("系统状态已重置。");
     }
@@ -437,13 +451,14 @@ public class ClientUI extends JFrame {
 
         String keyword = keywordField.getText().trim();
         Integer levelFilter = parseLevelFilter();
+        String userIdForAp = userIdField.getText().trim();
         appendLog("发送 AP_REQ，开始访问图书资源。关键字=" + (keyword.isEmpty() ? "无" : keyword)
                 + "，等级筛选=" + levelFilterBox.getSelectedItem());
         boolean internal = isInternalNetwork();
         new SwingWorker<ApResult, Void>() {
             @Override
             protected ApResult doInBackground() {
-                return onApReq(keyword, levelFilter, internal);
+                return onApReq(keyword, levelFilter, internal, userIdForAp);
             }
 
             @Override
@@ -515,6 +530,8 @@ public class ClientUI extends JFrame {
             String line = "[" + LocalDateTime.now().format(TIME_FMT) + "] " + message;
             logArea.append(line + System.lineSeparator());
             logArea.setCaretPosition(logArea.getDocument().getLength());
+            loginLogArea.append(line + System.lineSeparator());
+            loginLogArea.setCaretPosition(loginLogArea.getDocument().getLength());
         });
     }
 
@@ -536,14 +553,17 @@ public class ClientUI extends JFrame {
         }
     }
 
-    private ApResult onApReq(String keyword, Integer levelFilter, boolean internalNetwork) {
+    private ApResult onApReq(String keyword, Integer levelFilter, boolean internalNetwork, String userIdForAp) {
         if (kerberos.settings().mockEnabled()) {
             return buildDemoApResult(keyword, levelFilter);
         }
         try {
-            String json = kerberos.sendApRequest(keyword, levelFilter, internalNetwork);
-            String pretty = prettyPrintJson(json);
-            return new ApResult(true, "AP_REP（解析前展示）：\n" + pretty);
+            String json = kerberos.sendApRequest(keyword, levelFilter, internalNetwork, userIdForAp);
+            String display = KerberosClientService.formatApRepForUi(json);
+            if (display.equals(json)) {
+                display = "AP_REP：\n" + prettyPrintJson(json);
+            }
+            return new ApResult(true, display);
         } catch (Exception e) {
             appendLog("AP 错误: " + e.getMessage());
             return new ApResult(false, "访问失败：" + e.getMessage());
