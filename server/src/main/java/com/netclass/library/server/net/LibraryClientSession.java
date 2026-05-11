@@ -115,7 +115,7 @@ public final class LibraryClientSession implements Runnable {
                 + "," + resourcePart
                 + "}";
         String encResponse = Base64.getEncoder().encodeToString(inner.getBytes(StandardCharsets.UTF_8));
-        return "{\"encResponse\":\"" + encResponse + "\",\"plainResponse":" + inner + "}";
+        return "{\"encResponse\":\"" + encResponse + "\",\"plainResponse\":\"" + inner + "\"}";
     }
 
     private static String jsonError(String errorCode, String message) {
