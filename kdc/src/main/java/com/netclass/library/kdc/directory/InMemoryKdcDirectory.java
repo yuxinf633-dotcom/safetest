@@ -1,0 +1,47 @@
+package com.netclass.library.kdc.directory;
+
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * In-memory stand-in for MySQL {@code kdc_user_credentials} seed data (password "123456" SHA-256 hex).
+ */
+public final class InMemoryKdcDirectory {
+
+    /** Default TGT/ST lifetime (seconds), design doc 4.4. */
+    public static final long DEFAULT_LIFETIME_SEC = 8L * 3600L;
+
+    private static final Map<String, KdcUserRecord> USERS = new ConcurrentHashMap<>();
+
+    static {
+        String h = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
+        put(new KdcUserRecord("20260001", h, 1));
+        put(new KdcUserRecord("20260002", h, 2));
+        put(new KdcUserRecord("ADMIN_01", h, 3));
+    }
+
+    private static void put(KdcUserRecord r) {
+        USERS.put(r.userId(), r);
+    }
+
+    private InMemoryKdcDirectory() {
+    }
+
+    public static Optional<KdcUserRecord> findUser(String userId) {
+        if (userId == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(USERS.get(userId));
+    }
+
+    /** 32-byte AES key derived from client's 64-hex password hash (design: encPart uses user long-term secret). */
+    public static byte[] userAesKeyFromPasswordHashHex(String passwordHashHex) {
+        String compact = passwordHashHex.replaceAll("\\s+", "").toLowerCase();
+        if (compact.length() != 64) {
+            throw new IllegalArgumentException("passwordHash must be 64 hex chars");
+        }
+        return HexFormat.of().parseHex(compact);
+    }
+}
