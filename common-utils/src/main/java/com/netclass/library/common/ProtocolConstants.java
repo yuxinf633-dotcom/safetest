@@ -9,8 +9,8 @@ public final class ProtocolConstants {
     public static final int HEADER_MAC_PREFIX_LENGTH = 12;
     public static final int HEADER_MAC_TAG_LENGTH = 12;
 
-    /** AES for Reserved algorithm byte (design doc 4.2.3). */
-    public static final byte ALGO_AES = 0x01;
+    /** DES for Reserved algorithm byte. */
+    public static final byte ALGO_DES = 0x01;
 
     public static final byte MSG_AS_REQ = 0x01;
     public static final byte MSG_AS_REP = 0x02;
