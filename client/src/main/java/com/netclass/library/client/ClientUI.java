@@ -542,7 +542,11 @@ public class ClientUI extends JFrame {
         try {
             return kerberos.sendAsRequest(userId, password, internal);
         } catch (Exception e) {
-            appendLog("AS 错误: " + e.getMessage());
+            String detail = e.getMessage() != null ? e.getMessage() : e.getClass().getName();
+            if (e.getCause() != null && e.getCause().getMessage() != null) {
+                detail += " — " + e.getCause().getMessage();
+            }
+            appendLog("AS 错误: " + detail);
             return false;
         }
     }

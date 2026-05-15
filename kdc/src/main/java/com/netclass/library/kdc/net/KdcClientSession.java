@@ -77,6 +77,14 @@ public final class KdcClientSession implements Runnable {
                 }
             }
 
+            if (responsePayload == null) {
+                System.err.println("[KDC] BUG: responsePayload is null (msgType=0x"
+                        + Integer.toHexString(msgType & 0xff) + ")");
+                return;
+            }
+            System.out.println("[KDC] response payload len=" + responsePayload.length + " outMsg=0x"
+                    + Integer.toHexString(responseMsgType & 0xff) + " seq=" + seq);
+
             byte[] outFrame = PacketCodec.buildFrame(
                     ProtocolConstants.HEADER_LENGTH + responsePayload.length,
                     responseMsgType,
@@ -86,13 +94,16 @@ public final class KdcClientSession implements Runnable {
                     responsePayload,
                     settings.protocolKey()
             );
+            System.out.println("[KDC] outFrame len=" + outFrame.length + " (header+payload), writing...");
             WireFraming.writeFrame(s.getOutputStream(), outFrame);
             System.out.println("[KDC] handled msgType=0x" + Integer.toHexString(msgType & 0xff)
                     + " -> 0x" + Integer.toHexString(responseMsgType & 0xff) + " seq=" + seq);
         } catch (SecurityException e) {
             System.err.println("[KDC] MAC/reject: " + e.getMessage());
-        } catch (Exception e) {
-            System.err.println("[KDC] session error: " + e.getMessage());
+        } catch (Throwable t) {
+            System.err.println("[KDC] session error: " + t.getClass().getName()
+                    + (t.getMessage() != null ? (": " + t.getMessage()) : ""));
+            t.printStackTrace(System.err);
         }
     }
 
