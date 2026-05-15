@@ -1,6 +1,13 @@
 package com.netclass.library.server.net;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.netclass.library.common.ProtocolConstants;
+import com.netclass.library.common.StatusCodes;
+import com.netclass.library.common.crypto.DesCbcPkcs5;
+import com.netclass.library.common.dto.AuthenticatorDto;
+import com.netclass.library.common.dto.BusinessRequest;
+import com.netclass.library.common.dto.DecryptedTicket;
 import com.netclass.library.common.net.WireFraming;
 import com.netclass.library.common.packet.PacketCodec;
 import com.netclass.library.server.authz.AuthorizationResult;
@@ -12,19 +19,24 @@ import com.netclass.library.server.resource.ResourceService;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static java.nio.ByteOrder.BIG_ENDIAN;
 
 /**
  * Library Server AP handler.
  *
- * <p>Current collaboration version keeps ST/authenticator as placeholders, but already supports:
- * AP_REQ parsing, businessPayload decoding, resource lookup, Level authorization, external-network
- * Level-3 blocking, and AP_REP response packaging.</p>
+ * <p>AP_REQ now follows the real ticket boundary: user level is trusted only after ST decryption,
+ * while authenticator and business payload are DES-encrypted with Kc_v.</p>
  */
 public final class LibraryClientSession implements Runnable {
+
+    private static final String LIBRARY_SERVICE = "LIBRARY_SERVICE";
+    private static final long AUTH_TIMESTAMP_SKEW_MS = 300_000L;
+    private static final ConcurrentHashMap<String, Integer> MAX_AUTH_SEQ_BY_CLIENT = new ConcurrentHashMap<>();
 
     private final Socket socket;
     private final LibrarySettings settings;
@@ -52,10 +64,10 @@ public final class LibraryClientSession implements Runnable {
             byte[] responsePayload;
             if (msgType == ProtocolConstants.MSG_AP_REQ) {
                 outType = ProtocolConstants.MSG_AP_REP;
-                responsePayload = handleApRequest(reqJson, externalNetwork).getBytes(StandardCharsets.UTF_8);
+                responsePayload = handleApRequest(reqJson, externalNetwork, seq).getBytes(StandardCharsets.UTF_8);
             } else {
                 outType = ProtocolConstants.MSG_ERR;
-                responsePayload = jsonError("ERR_UNKNOWN", "Unsupported msgType=" + (msgType & 0xff))
+                responsePayload = jsonError(StatusCodes.ERR_BAD_REQUEST, "Unsupported msgType=" + (msgType & 0xff))
                         .getBytes(StandardCharsets.UTF_8);
             }
 
@@ -77,49 +89,218 @@ public final class LibraryClientSession implements Runnable {
         }
     }
 
-    private String handleApRequest(String reqJson, boolean externalNetwork) {
-        String businessPayload = extractString(reqJson, "businessPayload");
-        String businessJson = decodeBase64Utf8(businessPayload);
-        if (businessJson == null || businessJson.isBlank()) {
-            businessJson = reqJson;
+    private String handleApRequest(String reqJson, boolean externalNetwork, int frameSeq) {
+        System.out.println("[Lib] AP_REQ frameSeq=" + frameSeq);
+        try {
+            JsonObject root = parseJsonObject(reqJson);
+            requireField(root, "ticketSt");
+            requireField(root, "authenticator");
+            requireField(root, "businessPayload");
+
+            DecryptedTicket ticket = parseAndVerifyTicket(root.get("ticketSt").getAsString());
+            AuthenticatorDto authenticator = parseAndVerifyAuthenticator(
+                    root.get("authenticator").getAsString(),
+                    ticket
+            );
+            BusinessRequest request = parseBusinessRequest(
+                    root.get("businessPayload").getAsString(),
+                    ticket.sessionKey()
+            );
+
+            ResourceEntity resource = resolveResource(request);
+            AuthorizationResult authorization = authorizeAccess(ticket, request, externalNetwork, resource);
+            if (!authorization.allowed()) {
+                return buildApResponse(authorization.status(), authorization.message(), resource, ticket, externalNetwork);
+            }
+            return buildApResponse(
+                    StatusCodes.SUCCESS,
+                    "Library Server AP_REQ accepted",
+                    resource,
+                    ticket,
+                    externalNetwork
+            );
+        } catch (ApException e) {
+            return buildErrorResponse(e.status(), e.getMessage());
+        } catch (Exception e) {
+            return buildErrorResponse(StatusCodes.ERR_INTERNAL, e.getMessage());
         }
-
-        int resourceId = extractInt(businessJson, "resourceId", -1);
-        String resourceHint = extractString(businessJson, "resourceHint");
-        int action = extractInt(businessJson, "action", 1);
-        int userLevel = extractInt(businessJson, "userLevel", 1);
-        Integer levelFilter = extractOptionalInt(businessJson, "levelFilter");
-
-        ResourceEntity resource = resourceId > 0
-                ? resourceService.findById(resourceId)
-                : resourceService.findByHint(resourceHint, levelFilter);
-
-        AuthorizationResult authorization = authorizationService.authorize(userLevel, action, externalNetwork, resource);
-        if (!authorization.allowed()) {
-            return buildResponse(authorization.status(), authorization.message(), resource, externalNetwork, userLevel);
-        }
-        return buildResponse(200, "Library Server received AP_REQ", resource, externalNetwork, userLevel);
     }
 
-    private String buildResponse(int status, String message, ResourceEntity resource, boolean externalNetwork, int userLevel) {
+    private DecryptedTicket parseAndVerifyTicket(String ticketStBase64) throws ApException {
+        JsonObject st = decryptBase64Json(ticketStBase64, settings.libraryMasterKey(), "ST");
+        try {
+            requireField(st, "clientId");
+            requireField(st, "serviceId");
+            requireField(st, "userLevel");
+            requireField(st, "issuedAt");
+            requireField(st, "lifetimeSec");
+            requireField(st, "kcV");
+
+            String serviceId = st.get("serviceId").getAsString();
+            if (!LIBRARY_SERVICE.equals(serviceId)) {
+                throw new ApException(StatusCodes.ERR_AUTH_FAILED, "ST serviceId mismatch");
+            }
+
+            long issuedAt = st.get("issuedAt").getAsLong();
+            long lifetimeSec = st.get("lifetimeSec").getAsLong();
+            if (System.currentTimeMillis() > issuedAt + lifetimeSec * 1000L) {
+                throw new ApException(StatusCodes.ERR_TICKET_EXPIRED, "ST expired");
+            }
+
+            byte[] kcV = Base64.getDecoder().decode(st.get("kcV").getAsString());
+            if (kcV.length != DesCbcPkcs5.KEY_LENGTH_BYTES) {
+                throw new ApException(StatusCodes.ERR_AUTH_FAILED, "kcV must be 8-byte DES key");
+            }
+
+            return new DecryptedTicket(
+                    st.get("clientId").getAsString(),
+                    serviceId,
+                    st.get("userLevel").getAsInt(),
+                    issuedAt,
+                    lifetimeSec,
+                    kcV
+            );
+        } catch (ApException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ApException(StatusCodes.ERR_AUTH_FAILED, "Invalid ST fields: " + e.getMessage());
+        }
+    }
+
+    private AuthenticatorDto parseAndVerifyAuthenticator(String authenticatorBase64, DecryptedTicket ticket) throws ApException {
+        JsonObject authJson = decryptBase64Json(authenticatorBase64, ticket.sessionKey(), "authenticator");
+        try {
+            requireField(authJson, "clientId");
+            requireField(authJson, "timestamp");
+            requireField(authJson, "sequence");
+
+            AuthenticatorDto authenticator = new AuthenticatorDto(
+                    authJson.get("clientId").getAsString(),
+                    authJson.get("timestamp").getAsLong(),
+                    authJson.get("sequence").getAsInt()
+            );
+            if (!ticket.clientId().equals(authenticator.clientId())) {
+                throw new ApException(StatusCodes.ERR_AUTH_FAILED, "Authenticator clientId does not match ST");
+            }
+            if (Math.abs(System.currentTimeMillis() - authenticator.timestamp()) > AUTH_TIMESTAMP_SKEW_MS) {
+                throw new ApException(StatusCodes.ERR_REPLAY_DETECTED, "Authenticator timestamp out of window");
+            }
+            verifyReplay(authenticator);
+            return authenticator;
+        } catch (ApException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ApException(StatusCodes.ERR_AUTH_FAILED, "Invalid authenticator fields: " + e.getMessage());
+        }
+    }
+
+    private BusinessRequest parseBusinessRequest(String businessPayloadBase64, byte[] kcV) throws ApException {
+        JsonObject businessJson = decryptBase64Json(businessPayloadBase64, kcV, "businessPayload");
+        try {
+            int resourceId = businessJson.has("resourceId") && !businessJson.get("resourceId").isJsonNull()
+                    ? businessJson.get("resourceId").getAsInt()
+                    : -1;
+            int action = businessJson.has("action") && !businessJson.get("action").isJsonNull()
+                    ? businessJson.get("action").getAsInt()
+                    : 1;
+            String resourceHint = businessJson.has("resourceHint") && !businessJson.get("resourceHint").isJsonNull()
+                    ? businessJson.get("resourceHint").getAsString()
+                    : null;
+            Integer levelFilter = businessJson.has("levelFilter") && !businessJson.get("levelFilter").isJsonNull()
+                    ? businessJson.get("levelFilter").getAsInt()
+                    : null;
+            return new BusinessRequest(resourceId, action, resourceHint, levelFilter);
+        } catch (Exception e) {
+            throw new ApException(StatusCodes.ERR_BAD_REQUEST, "Invalid business payload: " + e.getMessage());
+        }
+    }
+
+    private ResourceEntity resolveResource(BusinessRequest request) {
+        if (request.resourceHint() != null && !request.resourceHint().isBlank()) {
+            return resourceService.findByHint(request.resourceHint(), request.levelFilter());
+        }
+        return request.resourceId() > 0 ? resourceService.findById(request.resourceId()) : null;
+    }
+
+    private AuthorizationResult authorizeAccess(
+            DecryptedTicket ticket,
+            BusinessRequest request,
+            boolean externalNetwork,
+            ResourceEntity resource
+    ) {
+        return authorizationService.authorizeAccess(ticket.userLevel(), request.action(), externalNetwork, resource);
+    }
+
+    private String buildApResponse(
+            int status,
+            String message,
+            ResourceEntity resource,
+            DecryptedTicket ticket,
+            boolean externalNetwork
+    ) {
         String resourcePart = resource == null
                 ? "\"resourceId\":null,\"resourceName\":null,\"requiredLevel\":null,\"data\":null"
                 : "\"resourceId\":" + resource.resourceId()
                 + ",\"resourceName\":\"" + escapeJson(resource.resourceName()) + "\""
                 + ",\"requiredLevel\":" + resource.requiredLevel()
-                + ",\"data\":\"" + escapeJson(status == 200 ? resource.data() : "") + "\"";
+                + ",\"data\":\"" + escapeJson(status == StatusCodes.SUCCESS ? resource.data() : "") + "\"";
         String inner = "{\"status\":" + status
                 + ",\"message\":\"" + escapeJson(message) + "\""
-                + ",\"userLevel\":" + userLevel
+                + ",\"clientId\":\"" + escapeJson(ticket.clientId()) + "\""
+                + ",\"userLevel\":" + ticket.userLevel()
                 + ",\"network\":\"" + (externalNetwork ? "EXTERNAL" : "INTERNAL") + "\""
                 + "," + resourcePart
                 + "}";
         String encResponse = Base64.getEncoder().encodeToString(inner.getBytes(StandardCharsets.UTF_8));
-        return "{\"encResponse\":\"" + encResponse + "\",\"plainResponse\":\"" + inner + "\"}";
+        return "{\"encResponse\":\"" + encResponse + "\",\"plainResponse\":\"" + escapeJson(inner) + "\"}";
     }
 
-    private static String jsonError(String errorCode, String message) {
-        return "{\"errorCode\":\"" + escapeJson(errorCode) + "\",\"message\":\"" + escapeJson(message) + "\"}";
+    private String buildErrorResponse(int status, String message) {
+        String inner = "{\"status\":" + status
+                + ",\"message\":\"" + escapeJson(message) + "\""
+                + ",\"resourceId\":null,\"resourceName\":null,\"requiredLevel\":null,\"data\":null}";
+        String encResponse = Base64.getEncoder().encodeToString(inner.getBytes(StandardCharsets.UTF_8));
+        return "{\"encResponse\":\"" + encResponse + "\",\"plainResponse\":\"" + escapeJson(inner) + "\"}";
+    }
+
+    private static JsonObject decryptBase64Json(String base64Ciphertext, byte[] key, String label) throws ApException {
+        try {
+            byte[] cipher = Base64.getDecoder().decode(base64Ciphertext);
+            byte[] plain = DesCbcPkcs5.decrypt(cipher, key);
+            return JsonParser.parseString(new String(plain, StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (IllegalArgumentException e) {
+            throw new ApException(StatusCodes.ERR_BAD_REQUEST, label + " base64 invalid");
+        } catch (GeneralSecurityException e) {
+            throw new ApException(StatusCodes.ERR_AUTH_FAILED, label + " decrypt failed");
+        } catch (Exception e) {
+            throw new ApException(StatusCodes.ERR_BAD_REQUEST, label + " JSON invalid");
+        }
+    }
+
+    private static synchronized void verifyReplay(AuthenticatorDto authenticator) throws ApException {
+        Integer previous = MAX_AUTH_SEQ_BY_CLIENT.get(authenticator.clientId());
+        if (previous != null && authenticator.sequence() <= previous) {
+            throw new ApException(StatusCodes.ERR_REPLAY_DETECTED, "Authenticator sequence replay detected");
+        }
+        MAX_AUTH_SEQ_BY_CLIENT.merge(authenticator.clientId(), authenticator.sequence(), Math::max);
+    }
+
+    private static JsonObject parseJsonObject(String json) throws ApException {
+        try {
+            return JsonParser.parseString(json).getAsJsonObject();
+        } catch (Exception e) {
+            throw new ApException(StatusCodes.ERR_BAD_REQUEST, "AP_REQ is not JSON");
+        }
+    }
+
+    private static void requireField(JsonObject object, String field) throws ApException {
+        if (!object.has(field) || object.get(field).isJsonNull()) {
+            throw new ApException(StatusCodes.ERR_BAD_REQUEST, "Missing field: " + field);
+        }
+    }
+
+    private static String jsonError(int status, String message) {
+        return "{\"status\":" + status + ",\"message\":\"" + escapeJson(message) + "\"}";
     }
 
     private static void logReceive(byte msgType, int seq, String reqJson) {
@@ -133,102 +314,23 @@ public final class LibraryClientSession implements Runnable {
         return ByteBuffer.wrap(Arrays.copyOfRange(frameBody, 8, 12)).order(BIG_ENDIAN).getInt();
     }
 
-    private static String decodeBase64Utf8(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        try {
-            return new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
-    }
-
-    private static String extractString(String json, String field) {
-        if (json == null || field == null) {
-            return null;
-        }
-        String token = "\"" + field + "\"";
-        int fieldIndex = json.indexOf(token);
-        if (fieldIndex < 0) {
-            return null;
-        }
-        int colonIndex = json.indexOf(':', fieldIndex + token.length());
-        if (colonIndex < 0) {
-            return null;
-        }
-        int startQuote = json.indexOf('"', colonIndex + 1);
-        if (startQuote < 0) {
-            return null;
-        }
-        StringBuilder result = new StringBuilder();
-        boolean escaped = false;
-        for (int i = startQuote + 1; i < json.length(); i++) {
-            char c = json.charAt(i);
-            if (escaped) {
-                result.append(c);
-                escaped = false;
-            } else if (c == '\\') {
-                escaped = true;
-            } else if (c == '"') {
-                return result.toString();
-            } else {
-                result.append(c);
-            }
-        }
-        return null;
-    }
-
-    private static Integer extractOptionalInt(String json, String field) {
-        String number = extractNumber(json, field);
-        if (number == null) {
-            return null;
-        }
-        try {
-            return Integer.parseInt(number);
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    private static int extractInt(String json, String field, int defaultValue) {
-        Integer value = extractOptionalInt(json, field);
-        return value == null ? defaultValue : value;
-    }
-
-    private static String extractNumber(String json, String field) {
-        if (json == null || field == null) {
-            return null;
-        }
-        String token = "\"" + field + "\"";
-        int fieldIndex = json.indexOf(token);
-        if (fieldIndex < 0) {
-            return null;
-        }
-        int colonIndex = json.indexOf(':', fieldIndex + token.length());
-        if (colonIndex < 0) {
-            return null;
-        }
-        int start = colonIndex + 1;
-        while (start < json.length() && Character.isWhitespace(json.charAt(start))) {
-            start++;
-        }
-        int end = start;
-        while (end < json.length()) {
-            char c = json.charAt(end);
-            if ((c >= '0' && c <= '9') || c == '-') {
-                end++;
-            } else {
-                break;
-            }
-        }
-        return end > start ? json.substring(start, end) : null;
-    }
-
     private static String escapeJson(String value) {
         if (value == null) {
             return "";
         }
         return value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private static final class ApException extends Exception {
+        private final int status;
+
+        private ApException(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+
+        private int status() {
+            return status;
+        }
     }
 }

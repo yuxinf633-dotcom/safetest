@@ -12,7 +12,7 @@ import java.util.concurrent.Executors;
 public final class LibraryTcpServer implements Runnable {
 
     private final LibrarySettings settings;
-    private final ExecutorService workers = Executors.newCachedThreadPool(r -> {
+    private final ExecutorService workers = Executors.newFixedThreadPool(10, r -> {
         Thread t = new Thread(r, "library-worker");
         t.setDaemon(true);
         return t;

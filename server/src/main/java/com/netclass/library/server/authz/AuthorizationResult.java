@@ -1,5 +1,7 @@
 package com.netclass.library.server.authz;
 
+import com.netclass.library.common.StatusCodes;
+
 public final class AuthorizationResult {
 
     private final int status;
@@ -11,7 +13,7 @@ public final class AuthorizationResult {
     }
 
     public static AuthorizationResult allow() {
-        return new AuthorizationResult(200, "SUCCESS");
+        return new AuthorizationResult(StatusCodes.SUCCESS, "SUCCESS");
     }
 
     public static AuthorizationResult deny(int status, String message) {
@@ -27,6 +29,6 @@ public final class AuthorizationResult {
     }
 
     public boolean allowed() {
-        return status == 200;
+        return status == StatusCodes.SUCCESS;
     }
 }
