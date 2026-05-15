@@ -238,6 +238,11 @@ public final class LibraryClientSession implements Runnable {
             DecryptedTicket ticket,
             boolean externalNetwork
     ) {
+        System.out.println("[Lib] AP_REP status=" + status
+                + " clientId=" + ticket.clientId()
+                + " userLevel=" + ticket.userLevel()
+                + " resourceId=" + (resource == null ? "null" : resource.resourceId())
+                + " message=" + message);
         String resourcePart = resource == null
                 ? "\"resourceId\":null,\"resourceName\":null,\"requiredLevel\":null,\"data\":null"
                 : "\"resourceId\":" + resource.resourceId()
@@ -256,6 +261,7 @@ public final class LibraryClientSession implements Runnable {
     }
 
     private String buildErrorResponse(int status, String message) {
+        System.out.println("[Lib] AP_REP status=" + status + " message=" + message);
         String inner = "{\"status\":" + status
                 + ",\"message\":\"" + escapeJson(message) + "\""
                 + ",\"resourceId\":null,\"resourceName\":null,\"requiredLevel\":null,\"data\":null}";

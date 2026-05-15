@@ -11,22 +11,25 @@ public final class ResourceService {
     public ResourceService() {
         resources.put(1001, new ResourceEntity(
                 1001,
-                "高等数学（公开版）",
+                "High Mathematics (public edition)",
                 1,
                 1,
-                "公开资源：高等数学目录、教材简介、借阅说明。"));
+                "Public resource: catalog, textbook introduction, and borrowing notes."));
+
+        // actionCode is the AP action allowed by the resource. The current client sends action=1 for query.
         resources.put(2001, new ResourceEntity(
                 2001,
-                "实验室保密手册",
+                "Laboratory Confidential Manual",
                 2,
-                2,
-                "内部资源：实验室安全规范、设备使用说明、研究资料下载入口。"));
+                1,
+                "Internal resource: lab safety rules, device usage notes, and research material summary."));
+
         resources.put(3001, new ResourceEntity(
                 3001,
-                "校史机密档案 1952",
+                "Classified School History Archive 1952",
                 3,
-                2,
-                "机密资源：校史馆藏档案摘要，仅允许馆长在内网环境访问。"));
+                1,
+                "Classified resource: archive summary, accessible only by Level 3 users on the internal network."));
     }
 
     public ResourceEntity findById(int resourceId) {
