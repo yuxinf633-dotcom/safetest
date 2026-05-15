@@ -1,5 +1,8 @@
 package com.netclass.library.kdc.directory;
 
+import com.netclass.library.common.crypto.DesCbcPkcs5;
+
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
@@ -36,12 +39,18 @@ public final class InMemoryKdcDirectory {
         return Optional.ofNullable(USERS.get(userId));
     }
 
-    /** 32-byte AES key derived from client's 64-hex password hash (design: encPart uses user long-term secret). */
+    /** Full 32-byte key material from SHA-256 hex (used for constant-time password hash comparison). */
     public static byte[] userAesKeyFromPasswordHashHex(String passwordHashHex) {
         String compact = passwordHashHex.replaceAll("\\s+", "").toLowerCase();
         if (compact.length() != 64) {
             throw new IllegalArgumentException("passwordHash must be 64 hex chars");
         }
         return HexFormat.of().parseHex(compact);
+    }
+
+    /** First 8 bytes of password hash material — DES key for AS_REP encPart (user long-term secret). */
+    public static byte[] userDesKeyFromPasswordHashHex(String passwordHashHex) {
+        byte[] full = userAesKeyFromPasswordHashHex(passwordHashHex);
+        return Arrays.copyOf(full, DesCbcPkcs5.KEY_LENGTH_BYTES);
     }
 }

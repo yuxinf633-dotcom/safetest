@@ -3,10 +3,10 @@ package com.netclass.library.kdc.net;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.netclass.library.common.ProtocolConstants;
+import com.netclass.library.common.crypto.DesCbcPkcs5;
 import com.netclass.library.common.net.WireFraming;
 import com.netclass.library.common.packet.PacketCodec;
 import com.netclass.library.kdc.config.KdcSettings;
-import com.netclass.library.kdc.crypto.Aes256CbcPkcs5;
 import com.netclass.library.kdc.directory.InMemoryKdcDirectory;
 import com.netclass.library.kdc.directory.KdcUserRecord;
 
@@ -15,27 +15,28 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
 
 import static java.nio.ByteOrder.BIG_ENDIAN;
 
 /**
- * AS / TGS implementation for group联调（刘紫妍）：
+ * AS / TGS for group 联调（刘紫妍）：
  * <ul>
- *   <li>校验 {@link com.netclass.library.client.service.KerberosClientService} 发来的 JSON 字段</li>
- *   <li>内存用户库 {@link InMemoryKdcDirectory}，口令为设计文档种子（123456 的 SHA-256 hex）</li>
- *   <li>TGT：AES-256-CBC（TGS 主密钥）；encPart：AES-256-CBC（用户 passwordHash 解码为 32 字节）</li>
- *   <li>ST：AES-256-CBC（图书馆服务主密钥，与 {@code kdc.library.master.key.hex} 一致）</li>
+ *   <li>校验 Client 发来的 JSON 字段</li>
+ *   <li>内存用户库 {@link InMemoryKdcDirectory}</li>
+ *   <li>TGT / ST / encPart：{@link DesCbcPkcs5}（8 字节 key，IV||ciphertext）</li>
+ *   <li>会话密钥 Kc_tgs、Kc_v 均为 8 字节 DES key</li>
+ *   <li>非占位符的 TGS authenticator：用 Kc_tgs 解密并校验 clientId、时间窗</li>
  * </ul>
- * 保留长度前缀帧、{@link PacketCodec#verifyAndExtractPayload} / {@link PacketCodec#buildFrame} 与响应 msgType（AS_REP=0x02，TGS_REP=0x04）。
  */
 public final class KdcClientSession implements Runnable {
 
-    private static final SecureRandom RNG = new SecureRandom();
     private static final String TGS_NAME = "TGS_SERVICE";
     private static final String LIBRARY_SERVICE = "LIBRARY_SERVICE";
+    /** Current client still sends this until real authenticator is implemented. */
+    private static final String PLACEHOLDER_AUTHENTICATOR = "placeholder_authenticator_base64";
+    private static final long AUTH_TIMESTAMP_SKEW_MS = 300_000L;
 
     private final Socket socket;
     private final KdcSettings settings;
@@ -126,7 +127,7 @@ public final class KdcClientSession implements Runnable {
         }
 
         try {
-            byte[] kcTgs = random32();
+            byte[] kcTgs = randomDesKey();
             long issuedAt = System.currentTimeMillis();
             long lifetimeSec = InMemoryKdcDirectory.DEFAULT_LIFETIME_SEC;
 
@@ -137,7 +138,7 @@ public final class KdcClientSession implements Runnable {
             tgtInner.addProperty("kcTgs", Base64.getEncoder().encodeToString(kcTgs));
             tgtInner.addProperty("lifetimeSec", lifetimeSec);
 
-            byte[] tgtCipher = Aes256CbcPkcs5.encrypt(
+            byte[] tgtCipher = DesCbcPkcs5.encrypt(
                     tgtInner.toString().getBytes(StandardCharsets.UTF_8),
                     settings.tgsMasterKey()
             );
@@ -146,9 +147,10 @@ public final class KdcClientSession implements Runnable {
             encInner.addProperty("kcTgs", Base64.getEncoder().encodeToString(kcTgs));
             encInner.addProperty("nonce", nonce);
             encInner.addProperty("tgsName", TGS_NAME);
+            encInner.addProperty("lifetimeSec", lifetimeSec);
 
-            byte[] userKey = InMemoryKdcDirectory.userAesKeyFromPasswordHashHex(passwordHash);
-            byte[] encPartCipher = Aes256CbcPkcs5.encrypt(
+            byte[] userKey = InMemoryKdcDirectory.userDesKeyFromPasswordHashHex(passwordHash);
+            byte[] encPartCipher = DesCbcPkcs5.encrypt(
                     encInner.toString().getBytes(StandardCharsets.UTF_8),
                     userKey
             );
@@ -157,7 +159,7 @@ public final class KdcClientSession implements Runnable {
             rep.addProperty("ticketTgt", Base64.getEncoder().encodeToString(tgtCipher));
             rep.addProperty("encPart", Base64.getEncoder().encodeToString(encPartCipher));
 
-            logAudit("AS_AUTH", user.userId(), "OK", "TGT issued");
+            logAudit("AS_AUTH", user.userId(), "OK", "TGT issued (DES)");
             return new AsOutcome(rep.toString().getBytes(StandardCharsets.UTF_8), ProtocolConstants.MSG_AS_REP);
         } catch (Exception e) {
             System.err.println("[KDC] AS internal error: " + e.getMessage());
@@ -192,7 +194,7 @@ public final class KdcClientSession implements Runnable {
 
         byte[] tgtPlain;
         try {
-            tgtPlain = Aes256CbcPkcs5.decrypt(tgtBytes, settings.tgsMasterKey());
+            tgtPlain = DesCbcPkcs5.decrypt(tgtBytes, settings.tgsMasterKey());
         } catch (GeneralSecurityException e) {
             return new TgsOutcome(errorJson("ERR_TGT_INVALID", "TGT decrypt"), ProtocolConstants.MSG_ERR);
         }
@@ -220,8 +222,13 @@ public final class KdcClientSession implements Runnable {
         } catch (Exception e) {
             return new TgsOutcome(errorJson("ERR_TGT_INVALID", "kcTgs in TGT"), ProtocolConstants.MSG_ERR);
         }
-        if (kcTgs.length != 32) {
-            return new TgsOutcome(errorJson("ERR_TGT_INVALID", "kcTgs length"), ProtocolConstants.MSG_ERR);
+        if (kcTgs.length != DesCbcPkcs5.KEY_LENGTH_BYTES) {
+            return new TgsOutcome(errorJson("ERR_TGT_INVALID", "kcTgs must be 8-byte DES key"), ProtocolConstants.MSG_ERR);
+        }
+
+        String authErr = verifyTgsAuthenticator(req, clientId, kcTgs, now);
+        if (authErr != null) {
+            return new TgsOutcome(errorJson("ERR_TGS_AUTH_FAILED", authErr), ProtocolConstants.MSG_ERR);
         }
 
         var userOpt = InMemoryKdcDirectory.findUser(clientId);
@@ -231,7 +238,7 @@ public final class KdcClientSession implements Runnable {
         KdcUserRecord user = userOpt.get();
 
         try {
-            byte[] kcV = random32();
+            byte[] kcV = randomDesKey();
             long stIssued = System.currentTimeMillis();
 
             JsonObject stInner = new JsonObject();
@@ -242,7 +249,7 @@ public final class KdcClientSession implements Runnable {
             stInner.addProperty("kcV", Base64.getEncoder().encodeToString(kcV));
             stInner.addProperty("lifetimeSec", lifetimeSec);
 
-            byte[] stCipher = Aes256CbcPkcs5.encrypt(
+            byte[] stCipher = DesCbcPkcs5.encrypt(
                     stInner.toString().getBytes(StandardCharsets.UTF_8),
                     settings.libraryMasterKey()
             );
@@ -250,8 +257,9 @@ public final class KdcClientSession implements Runnable {
             JsonObject encInner = new JsonObject();
             encInner.addProperty("kcV", Base64.getEncoder().encodeToString(kcV));
             encInner.addProperty("serviceName", LIBRARY_SERVICE);
+            encInner.addProperty("lifetimeSec", lifetimeSec);
 
-            byte[] encPartCipher = Aes256CbcPkcs5.encrypt(
+            byte[] encPartCipher = DesCbcPkcs5.encrypt(
                     encInner.toString().getBytes(StandardCharsets.UTF_8),
                     kcTgs
             );
@@ -260,7 +268,7 @@ public final class KdcClientSession implements Runnable {
             rep.addProperty("ticketSt", Base64.getEncoder().encodeToString(stCipher));
             rep.addProperty("encPart", Base64.getEncoder().encodeToString(encPartCipher));
 
-            logAudit("TGS_ISSUE", user.userId(), "OK", "ST for " + LIBRARY_SERVICE);
+            logAudit("TGS_ISSUE", user.userId(), "OK", "ST for " + LIBRARY_SERVICE + " (DES)");
             return new TgsOutcome(rep.toString().getBytes(StandardCharsets.UTF_8), ProtocolConstants.MSG_TGS_REP);
         } catch (Exception e) {
             System.err.println("[KDC] TGS internal error: " + e.getMessage());
@@ -268,10 +276,43 @@ public final class KdcClientSession implements Runnable {
         }
     }
 
-    private static byte[] random32() {
-        byte[] b = new byte[32];
-        RNG.nextBytes(b);
-        return b;
+    /**
+     * @return null if OK; otherwise human-readable error (TGS_REP must not proceed)
+     */
+    private static String verifyTgsAuthenticator(JsonObject req, String clientIdFromTgt, byte[] kcTgs, long now) {
+        if (!req.has("authenticator")) {
+            return null;
+        }
+        String authB64 = req.get("authenticator").getAsString();
+        if (authB64 == null || authB64.isBlank() || PLACEHOLDER_AUTHENTICATOR.equals(authB64)) {
+            return null;
+        }
+        try {
+            byte[] authCipher = Base64.getDecoder().decode(authB64);
+            byte[] plain = DesCbcPkcs5.decrypt(authCipher, kcTgs);
+            JsonObject auth = JsonParser.parseString(new String(plain, StandardCharsets.UTF_8)).getAsJsonObject();
+            if (!auth.has("clientId") || !auth.has("timestamp")) {
+                return "authenticator JSON missing clientId/timestamp";
+            }
+            if (!clientIdFromTgt.equals(auth.get("clientId").getAsString())) {
+                return "authenticator clientId does not match TGT";
+            }
+            long ts = auth.get("timestamp").getAsLong();
+            if (Math.abs(now - ts) > AUTH_TIMESTAMP_SKEW_MS) {
+                return "authenticator timestamp out of skew window";
+            }
+            return null;
+        } catch (IllegalArgumentException e) {
+            return "authenticator base64 invalid";
+        } catch (GeneralSecurityException e) {
+            return "authenticator decrypt failed: " + e.getMessage();
+        } catch (Exception e) {
+            return "authenticator parse failed: " + e.getMessage();
+        }
+    }
+
+    private static byte[] randomDesKey() {
+        return DesCbcPkcs5.randomKey();
     }
 
     private static boolean constantTimeHexEquals(String a, String b) {

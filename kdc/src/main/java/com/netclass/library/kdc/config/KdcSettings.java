@@ -1,9 +1,11 @@
 package com.netclass.library.kdc.config;
 
+import com.netclass.library.common.crypto.DesCbcPkcs5;
 import com.netclass.library.common.packet.HeaderMac;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 import java.util.Properties;
 
 public final class KdcSettings {
@@ -61,9 +63,20 @@ public final class KdcSettings {
                 bindPort,
                 frameMax,
                 HeaderMac.parseProtocolKeyHex(keyHex),
-                HeaderMac.parseProtocolKeyHex(tgsHex),
-                HeaderMac.parseProtocolKeyHex(libHex)
+                firstDesKey8(HeaderMac.parseProtocolKeyHex(tgsHex), "kdc.tgs.master.key.hex"),
+                firstDesKey8(HeaderMac.parseProtocolKeyHex(libHex), "kdc.library.master.key.hex")
         );
+    }
+
+    /** DES requires 8-byte keys; if hex expands to more bytes, use the first 8 (align with 16-hex DES keys). */
+    private static byte[] firstDesKey8(byte[] parsed, String propertyName) {
+        if (parsed.length == DesCbcPkcs5.KEY_LENGTH_BYTES) {
+            return parsed;
+        }
+        if (parsed.length > DesCbcPkcs5.KEY_LENGTH_BYTES) {
+            return Arrays.copyOf(parsed, DesCbcPkcs5.KEY_LENGTH_BYTES);
+        }
+        throw new IllegalArgumentException(propertyName + " must decode to at least 8 bytes (16 hex chars) for DES");
     }
 
     public String bindHost() {
@@ -82,12 +95,12 @@ public final class KdcSettings {
         return protocolKey;
     }
 
-    /** AES-256 key used to encrypt TGT blobs (TGS leg). */
+    /** 8-byte DES key used to encrypt TGT blobs. */
     public byte[] tgsMasterKey() {
         return tgsMasterKey;
     }
 
-    /** AES-256 key shared with Library Server for ST encryption. */
+    /** 8-byte DES key shared with Library Server for ST encryption. */
     public byte[] libraryMasterKey() {
         return libraryMasterKey;
     }
