@@ -451,14 +451,13 @@ public class ClientUI extends JFrame {
 
         String keyword = keywordField.getText().trim();
         Integer levelFilter = parseLevelFilter();
-        String userIdForAp = userIdField.getText().trim();
         appendLog("发送 AP_REQ，开始访问图书资源。关键字=" + (keyword.isEmpty() ? "无" : keyword)
                 + "，等级筛选=" + levelFilterBox.getSelectedItem());
         boolean internal = isInternalNetwork();
         new SwingWorker<ApResult, Void>() {
             @Override
             protected ApResult doInBackground() {
-                return onApReq(keyword, levelFilter, internal, userIdForAp);
+                return onApReq(keyword, levelFilter, internal);
             }
 
             @Override
@@ -510,13 +509,17 @@ public class ClientUI extends JFrame {
 
     private void refreshTicketPanel() {
         ticketModel.setRowCount(0);
+        long te = kerberos.tgtExpireAtMillis();
+        long se = kerberos.stExpireAtMillis();
         ticketModel.addRow(new Object[]{
                 "TGT", hasTgt ? "有效" : "无",
-                hasTgt ? LocalDateTime.now().plusHours(1).format(TIME_FMT) : "-"
+                hasTgt && te > 0 ? LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(te), java.time.ZoneId.systemDefault()).format(TIME_FMT)
+                        : (hasTgt ? LocalDateTime.now().plusHours(1).format(TIME_FMT) : "-")
         });
         ticketModel.addRow(new Object[]{
                 "ST", hasSt ? "有效" : "无",
-                hasSt ? LocalDateTime.now().plusMinutes(30).format(TIME_FMT) : "-"
+                hasSt && se > 0 ? LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(se), java.time.ZoneId.systemDefault()).format(TIME_FMT)
+                        : (hasSt ? LocalDateTime.now().plusMinutes(30).format(TIME_FMT) : "-")
         });
     }
 
@@ -553,17 +556,21 @@ public class ClientUI extends JFrame {
         }
     }
 
-    private ApResult onApReq(String keyword, Integer levelFilter, boolean internalNetwork, String userIdForAp) {
+    private ApResult onApReq(String keyword, Integer levelFilter, boolean internalNetwork) {
         if (kerberos.settings().mockEnabled()) {
             return buildDemoApResult(keyword, levelFilter);
         }
         try {
-            String json = kerberos.sendApRequest(keyword, levelFilter, internalNetwork, userIdForAp);
-            String display = KerberosClientService.formatApRepForUi(json);
-            if (display.equals(json)) {
-                display = "AP_REP：\n" + prettyPrintJson(json);
+            KerberosClientService.ApExchangeResult r =
+                    kerberos.sendApRequest(keyword, levelFilter, internalNetwork);
+            String display = r.displayText();
+            if (r.success()) {
+                if (display.startsWith("{")) {
+                    display = "AP_REP：\n" + prettyPrintJson(display);
+                }
+                return new ApResult(true, display);
             }
-            return new ApResult(true, display);
+            return new ApResult(false, display);
         } catch (Exception e) {
             appendLog("AP 错误: " + e.getMessage());
             return new ApResult(false, "访问失败：" + e.getMessage());
