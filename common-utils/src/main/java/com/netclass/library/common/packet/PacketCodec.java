@@ -4,7 +4,9 @@ import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.util.Arrays;
 
+import static com.netclass.library.common.ProtocolConstants.ALGO_AES;
 import static com.netclass.library.common.ProtocolConstants.ALGO_DES;
+import com.netclass.library.common.crypto.CryptoMode;
 import static com.netclass.library.common.ProtocolConstants.HEADER_LENGTH;
 import static com.netclass.library.common.ProtocolConstants.HEADER_MAC_PREFIX_LENGTH;
 import static java.nio.ByteOrder.BIG_ENDIAN;
@@ -96,4 +98,9 @@ public final class PacketCodec {
     public static byte algoDefault() {
         return ALGO_DES;
     }
+
+    public static byte algoFor(CryptoMode mode) {
+        return mode == CryptoMode.AES ? ALGO_AES : ALGO_DES;
+    }
 }
+

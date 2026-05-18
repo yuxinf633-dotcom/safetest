@@ -6,14 +6,27 @@ public final class ResourceEntity {
     private final String resourceName;
     private final int requiredLevel;
     private final int actionCode;
-    private final String data;
+    private final String summaryText;
+    private final String storagePath;
 
-    public ResourceEntity(int resourceId, String resourceName, int requiredLevel, int actionCode, String data) {
+    public ResourceEntity(int resourceId, String resourceName, int requiredLevel, int actionCode, String summaryText) {
+        this(resourceId, resourceName, requiredLevel, actionCode, summaryText, null);
+    }
+
+    public ResourceEntity(
+            int resourceId,
+            String resourceName,
+            int requiredLevel,
+            int actionCode,
+            String summaryText,
+            String storagePath
+    ) {
         this.resourceId = resourceId;
         this.resourceName = resourceName;
         this.requiredLevel = requiredLevel;
         this.actionCode = actionCode;
-        this.data = data;
+        this.summaryText = summaryText;
+        this.storagePath = storagePath;
     }
 
     public int resourceId() {
@@ -32,7 +45,16 @@ public final class ResourceEntity {
         return actionCode;
     }
 
+    /** Query response text. */
     public String data() {
-        return data;
+        return summaryText;
+    }
+
+    public String summaryText() {
+        return summaryText;
+    }
+
+    public String storagePath() {
+        return storagePath;
     }
 }

@@ -1,6 +1,8 @@
 package com.netclass.library.client.net;
 
 import com.netclass.library.client.config.ClientSettings;
+import com.netclass.library.common.StatusCodes;
+import com.netclass.library.common.log.DistributedLogger;
 import com.netclass.library.common.net.WireFraming;
 
 import java.io.IOException;
@@ -9,8 +11,7 @@ import java.net.Socket;
 import java.util.List;
 
 /**
- * One-shot request/response over TCP with length prefix framing.
- * Retries reuse the same {@code frameBody} (including sequence inside the header).
+ * TCP request/response with retries and optional packet-loss simulation.
  */
 public final class TcpExchange {
 
@@ -20,20 +21,32 @@ public final class TcpExchange {
         this.settings = settings;
     }
 
-    /**
-     * Performs up to {@code 1 + retryMax} attempts (initial send plus {@code retryMax} retries).
-     */
     public byte[] sendAndReceive(String host, int port, byte[] frameBody, int sequenceForLog)
             throws IOException {
+        if (settings.networkChaos().shouldDropOutbound()) {
+            DistributedLogger.logEvent("Client", "SEND", StatusCodes.ERR_NET_TIMEOUT, sequenceForLog,
+                    (byte) 0, String.valueOf(sequenceForLog), "simulated outbound packet drop");
+            throw new IOException("simulated packet loss (outbound) seq=" + sequenceForLog);
+        }
+
         int retryMax = settings.retryMax();
         List<Long> delays = settings.retryDelaysMs();
         IOException last = null;
         for (int attempt = 0; attempt <= retryMax; attempt++) {
-            try (Socket socket = new Socket()) {
-                socket.connect(new InetSocketAddress(host, port), settings.connectTimeoutMs());
-                socket.setSoTimeout(settings.readTimeoutMs());
-                WireFraming.writeFrame(socket.getOutputStream(), frameBody);
-                return WireFraming.readFrame(socket.getInputStream(), settings.frameMaxBytes());
+            try {
+                settings.networkChaos().maybeDelay();
+                try (Socket socket = new Socket()) {
+                    socket.connect(new InetSocketAddress(host, port), settings.connectTimeoutMs());
+                    socket.setSoTimeout(settings.readTimeoutMs());
+                    WireFraming.writeFrame(socket.getOutputStream(), frameBody);
+                    byte[] response = WireFraming.readFrame(socket.getInputStream(), settings.frameMaxBytes());
+                    if (settings.networkChaos().shouldDropInbound()) {
+                        DistributedLogger.logEvent("Client", "RECV", StatusCodes.ERR_NET_TIMEOUT, sequenceForLog,
+                                (byte) 0, String.valueOf(sequenceForLog), "simulated inbound packet drop");
+                        throw new IOException("simulated packet loss (inbound) seq=" + sequenceForLog);
+                    }
+                    return response;
+                }
             } catch (IOException e) {
                 last = e;
                 if (attempt < retryMax) {
@@ -45,6 +58,9 @@ public final class TcpExchange {
                         throw new IOException("interrupted during retry seq=" + sequenceForLog, ie);
                     }
                 }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted seq=" + sequenceForLog, e);
             }
         }
         if (last != null) {

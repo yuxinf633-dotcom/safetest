@@ -1,12 +1,16 @@
 package com.netclass.library.client;
 
+import com.formdev.flatlaf.FlatLightLaf;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParser;
 import com.netclass.library.client.config.ClientSettings;
 import com.netclass.library.client.service.KerberosClientService;
 
 import javax.swing.*;
+import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
+import javax.swing.border.TitledBorder;
+import javax.swing.plaf.FontUIResource;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.io.IOException;
@@ -23,6 +27,12 @@ import java.util.List;
  */
 public class ClientUI extends JFrame {
 
+    private static final Color ACCENT = new Color(41, 98, 255);
+    private static final Color PAGE_BG = new Color(245, 247, 252);
+    private static final Color PANEL_LINE = new Color(210, 218, 232);
+    private static final Font TITLE_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 13);
+    private static final Font UI_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 13);
+
     private final JTextField userIdField = new JTextField("20260001");
     private final JPasswordField passwordField = new JPasswordField("123456");
     private final JComboBox<String> networkModeBox = new JComboBox<>(new String[]{"内网", "外网"});
@@ -37,11 +47,15 @@ public class ClientUI extends JFrame {
     private final JTable ticketTable = new JTable(ticketModel);
 
     private final JTextArea resultArea = new JTextArea();
+    /** 老师要求：展示协议中的 Base64 密文（DES 线格式） */
+    private final JTextArea cipherTextArea = new JTextArea();
     private final JTextArea logArea = new JTextArea();
     /** 登录页可见，与 {@link #logArea} 同步写入，便于登录失败时排错 */
     private final JTextArea loginLogArea = new JTextArea();
     private final JLabel statusBar = new JLabel("未登录");
+    private final JComboBox<String> resourceIdBox = new JComboBox<>(new String[]{"1001", "2001", "3001"});
     private final JTextField keywordField = new JTextField();
+    private final JComboBox<String> actionBox = new JComboBox<>(new String[]{"查询 (action=1)", "下载 (action=2)"});
     private final JComboBox<String> levelFilterBox = new JComboBox<>(new String[]{"全部等级", "Level 1", "Level 2", "Level 3"});
 
     private final CardLayout cardLayout = new CardLayout();
@@ -64,7 +78,8 @@ public class ClientUI extends JFrame {
     public ClientUI() {
         setTitle("Kerberos 图书馆系统 - 客户端");
         setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
-        setSize(1180, 760);
+        setSize(1200, 780);
+        setMinimumSize(new Dimension(960, 620));
         setLocationRelativeTo(null);
         setContentPane(rootPanel);
 
@@ -84,13 +99,56 @@ public class ClientUI extends JFrame {
         cardLayout.show(rootPanel, "LOGIN");
     }
 
+    private static Border sectionBorder(String title) {
+        TitledBorder tb = BorderFactory.createTitledBorder(
+                BorderFactory.createLineBorder(PANEL_LINE, 1, true),
+                title,
+                TitledBorder.LEADING,
+                TitledBorder.TOP,
+                TITLE_FONT,
+                new Color(55, 65, 85));
+        return BorderFactory.createCompoundBorder(tb, new EmptyBorder(10, 12, 12, 12));
+    }
+
+    private static void stylePrimary(JButton b) {
+        b.putClientProperty("JButton.buttonType", "default");
+    }
+
+    private static void styleTextArea(JTextArea ta, int rows) {
+        ta.setRows(rows);
+        ta.setMargin(new Insets(8, 10, 8, 10));
+        ta.setBackground(new Color(252, 253, 255));
+    }
+
     private JPanel buildLoginPage() {
-        JPanel wrapper = new JPanel(new BorderLayout(0, 12));
-        wrapper.setBorder(new EmptyBorder(20, 20, 20, 20));
+        JPanel wrapper = new JPanel(new BorderLayout(0, 0));
+        wrapper.setBackground(PAGE_BG);
+
+        JPanel header = new JPanel(new BorderLayout());
+        header.setBackground(ACCENT);
+        header.setBorder(new EmptyBorder(20, 24, 20, 24));
+        JLabel headTitle = new JLabel("Kerberos 图书馆系统");
+        headTitle.setForeground(Color.WHITE);
+        headTitle.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 22));
+        JLabel headSub = new JLabel("网络身份认证 · 客户端登录");
+        headSub.setForeground(new Color(220, 230, 255));
+        headSub.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+        JPanel headTexts = new JPanel(new GridLayout(2, 1, 4, 0));
+        headTexts.setOpaque(false);
+        headTexts.add(headTitle);
+        headTexts.add(headSub);
+        header.add(headTexts, BorderLayout.WEST);
+        wrapper.add(header, BorderLayout.NORTH);
+
+        JPanel center = new JPanel(new BorderLayout(0, 14));
+        center.setOpaque(false);
+        center.setBorder(new EmptyBorder(16, 24, 24, 24));
 
         JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(BorderFactory.createTitledBorder("登录页面"));
-        panel.setPreferredSize(new Dimension(620, 280));
+        panel.setOpaque(true);
+        panel.setBackground(Color.WHITE);
+        panel.setBorder(sectionBorder("登录信息"));
+        panel.setPreferredSize(new Dimension(640, 200));
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(8, 8, 8, 8);
         gbc.fill = GridBagConstraints.HORIZONTAL;
@@ -120,6 +178,7 @@ public class ClientUI extends JFrame {
         panel.add(networkModeBox, gbc);
 
         JButton loginBtn = new JButton("登录验证");
+        stylePrimary(loginBtn);
         loginBtn.addActionListener(e -> handleLogin());
 
         JButton clearBtn = new JButton("清空");
@@ -139,27 +198,33 @@ public class ClientUI extends JFrame {
         gbc.gridx = 0;
         gbc.gridy = 1;
         gbc.gridwidth = 8;
-        loginHintLabel.setForeground(new Color(70, 70, 70));
+        loginHintLabel.setForeground(new Color(90, 98, 112));
         panel.add(loginHintLabel, gbc);
 
         JPanel logWrap = new JPanel(new BorderLayout());
-        logWrap.setBorder(BorderFactory.createTitledBorder("联调日志（登录失败时在此查看）"));
-        loginLogArea.setRows(12);
+        logWrap.setOpaque(true);
+        logWrap.setBackground(Color.WHITE);
+        logWrap.setBorder(sectionBorder("联调日志（登录失败时在此查看）"));
+        styleTextArea(loginLogArea, 12);
         loginLogArea.setColumns(80);
         loginLogArea.setEditable(false);
         loginLogArea.setLineWrap(true);
         loginLogArea.setWrapStyleWord(true);
         loginLogArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        logWrap.add(new JScrollPane(loginLogArea), BorderLayout.CENTER);
+        JScrollPane loginScroll = new JScrollPane(loginLogArea);
+        loginScroll.getViewport().setBackground(loginLogArea.getBackground());
+        logWrap.add(loginScroll, BorderLayout.CENTER);
 
-        wrapper.add(panel, BorderLayout.NORTH);
-        wrapper.add(logWrap, BorderLayout.CENTER);
+        center.add(panel, BorderLayout.NORTH);
+        center.add(logWrap, BorderLayout.CENTER);
+        wrapper.add(center, BorderLayout.CENTER);
         return wrapper;
     }
 
     private JPanel buildMainPage() {
         JPanel panel = new JPanel(new BorderLayout(10, 10));
-        panel.setBorder(new EmptyBorder(10, 10, 10, 10));
+        panel.setBackground(PAGE_BG);
+        panel.setBorder(new EmptyBorder(12, 14, 12, 14));
         panel.add(buildTopBar(), BorderLayout.NORTH);
         panel.add(buildCenterPanel(), BorderLayout.CENTER);
         panel.add(buildBottomPanel(), BorderLayout.SOUTH);
@@ -168,19 +233,29 @@ public class ClientUI extends JFrame {
 
     private JPanel buildTopBar() {
         JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(BorderFactory.createTitledBorder("图书馆系统"));
+        panel.setOpaque(true);
+        panel.setBackground(Color.WHITE);
+        panel.setBorder(sectionBorder("图书馆工作台"));
 
-        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        left.add(new JLabel("当前模式："));
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 6));
+        left.setOpaque(false);
+        left.add(new JLabel("当前模式"));
         left.add(networkModeBox);
-        left.add(Box.createHorizontalStrut(8));
+        left.add(Box.createHorizontalStrut(4));
+        JLabel st = new JLabel("·");
+        st.setForeground(new Color(160, 170, 185));
+        left.add(st);
         left.add(statusBar);
+        statusBar.setForeground(new Color(55, 65, 85));
+        statusBar.setFont(UI_FONT.deriveFont(Font.BOLD));
 
-        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        JButton reloginBtn = new JButton("退出到登录页");
-        reloginBtn.addActionListener(e -> logoutToLogin());
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 6));
+        right.setOpaque(false);
         JButton resetBtn = new JButton("重置状态");
         resetBtn.addActionListener(e -> resetState());
+        JButton reloginBtn = new JButton("退出到登录页");
+        stylePrimary(reloginBtn);
+        reloginBtn.addActionListener(e -> logoutToLogin());
         right.add(resetBtn);
         right.add(reloginBtn);
 
@@ -199,20 +274,33 @@ public class ClientUI extends JFrame {
 
     private JPanel buildLeftPanel() {
         JPanel panel = new JPanel(new BorderLayout(8, 8));
+        panel.setOpaque(true);
+        panel.setBackground(Color.WHITE);
+        panel.setBorder(sectionBorder("Kerberos 流程"));
 
         JPanel stepPanel = new JPanel(new BorderLayout());
-        stepPanel.setBorder(BorderFactory.createTitledBorder("六步流程状态"));
-        stepList.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 14));
-        stepPanel.add(new JScrollPane(stepList), BorderLayout.CENTER);
+        stepPanel.setOpaque(false);
+        stepPanel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, PANEL_LINE),
+                new EmptyBorder(0, 0, 10, 0)));
+        stepList.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        stepList.setFixedCellHeight(26);
+        JScrollPane stepScroll = new JScrollPane(stepList);
+        stepScroll.getViewport().setBackground(new Color(252, 253, 255));
+        stepPanel.add(stepScroll, BorderLayout.CENTER);
 
-        JPanel actionPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        actionPanel.setBorder(BorderFactory.createTitledBorder("流程操作"));
+        JPanel actionPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        actionPanel.setOpaque(false);
+        JLabel actLab = new JLabel("手动执行：");
+        actLab.setForeground(new Color(100, 110, 125));
+        actionPanel.add(actLab);
 
-        JButton asBtn = new JButton("执行 AS 请求");
+        JButton asBtn = new JButton("AS 请求");
         asBtn.addActionListener(e -> runAsReq());
-        JButton tgsBtn = new JButton("执行 TGS 请求");
+        JButton tgsBtn = new JButton("TGS 请求");
         tgsBtn.addActionListener(e -> runTgsReq());
-        JButton apBtn = new JButton("执行 AP 请求");
+        JButton apBtn = new JButton("AP 请求");
+        stylePrimary(apBtn);
         apBtn.addActionListener(e -> runApReq());
 
         actionPanel.add(asBtn);
@@ -226,22 +314,69 @@ public class ClientUI extends JFrame {
 
     private JPanel buildRightPanel() {
         JPanel panel = new JPanel(new BorderLayout(8, 8));
+        panel.setOpaque(true);
+        panel.setBackground(Color.WHITE);
+        panel.setBorder(sectionBorder("资源与密文"));
         panel.add(buildSearchPanel(), BorderLayout.NORTH);
 
         JPanel ticketPanel = new JPanel(new BorderLayout());
-        ticketPanel.setBorder(BorderFactory.createTitledBorder("票据池"));
-        ticketTable.setRowHeight(24);
-        ticketPanel.add(new JScrollPane(ticketTable), BorderLayout.CENTER);
+        ticketPanel.setOpaque(false);
+        ticketPanel.setBorder(BorderFactory.createTitledBorder(
+                BorderFactory.createLineBorder(PANEL_LINE, 1, true),
+                "票据池",
+                TitledBorder.LEADING,
+                TitledBorder.TOP,
+                TITLE_FONT,
+                new Color(55, 65, 85)));
+        ticketTable.setRowHeight(26);
+        ticketTable.setShowGrid(true);
+        ticketTable.setGridColor(new Color(230, 235, 245));
+        ticketTable.setIntercellSpacing(new Dimension(10, 4));
+        ticketTable.setFillsViewportHeight(true);
+        JScrollPane ticketScroll = new JScrollPane(ticketTable);
+        ticketScroll.getViewport().setBackground(Color.WHITE);
+        ticketPanel.add(ticketScroll, BorderLayout.CENTER);
+
+        JPanel cipherPanel = new JPanel(new BorderLayout());
+        cipherPanel.setOpaque(false);
+        cipherPanel.setBorder(BorderFactory.createTitledBorder(
+                BorderFactory.createLineBorder(PANEL_LINE, 1, true),
+                "协议密文（DES / Base64）",
+                TitledBorder.LEADING,
+                TitledBorder.TOP,
+                TITLE_FONT,
+                new Color(55, 65, 85)));
+        cipherTextArea.setEditable(false);
+        cipherTextArea.setLineWrap(true);
+        cipherTextArea.setWrapStyleWord(true);
+        cipherTextArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
+        styleTextArea(cipherTextArea, 10);
+        JScrollPane cipherScroll = new JScrollPane(cipherTextArea);
+        cipherScroll.getViewport().setBackground(cipherTextArea.getBackground());
+        cipherPanel.add(cipherScroll, BorderLayout.CENTER);
 
         JPanel resultPanel = new JPanel(new BorderLayout());
-        resultPanel.setBorder(BorderFactory.createTitledBorder("资源访问结果"));
+        resultPanel.setOpaque(false);
+        resultPanel.setBorder(BorderFactory.createTitledBorder(
+                BorderFactory.createLineBorder(PANEL_LINE, 1, true),
+                "资源访问结果",
+                TitledBorder.LEADING,
+                TitledBorder.TOP,
+                TITLE_FONT,
+                new Color(55, 65, 85)));
         resultArea.setLineWrap(true);
         resultArea.setWrapStyleWord(true);
         resultArea.setEditable(false);
-        resultPanel.add(new JScrollPane(resultArea), BorderLayout.CENTER);
+        styleTextArea(resultArea, 6);
+        JScrollPane resultScroll = new JScrollPane(resultArea);
+        resultScroll.getViewport().setBackground(resultArea.getBackground());
+        resultPanel.add(resultScroll, BorderLayout.CENTER);
 
-        JSplitPane vertical = new JSplitPane(JSplitPane.VERTICAL_SPLIT, ticketPanel, resultPanel);
-        vertical.setResizeWeight(0.45);
+        JSplitPane ticketAndCipher = new JSplitPane(JSplitPane.VERTICAL_SPLIT, ticketPanel, cipherPanel);
+        ticketAndCipher.setResizeWeight(0.28);
+
+        JSplitPane vertical = new JSplitPane(JSplitPane.VERTICAL_SPLIT, ticketAndCipher, resultPanel);
+        vertical.setResizeWeight(0.58);
 
         panel.add(vertical, BorderLayout.CENTER);
         return panel;
@@ -249,7 +384,10 @@ public class ClientUI extends JFrame {
 
     private JPanel buildSearchPanel() {
         JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(BorderFactory.createTitledBorder("图书检索条件"));
+        panel.setOpaque(false);
+        panel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, PANEL_LINE),
+                new EmptyBorder(0, 0, 12, 0)));
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(4, 6, 4, 6);
         gbc.fill = GridBagConstraints.HORIZONTAL;
@@ -257,23 +395,40 @@ public class ClientUI extends JFrame {
         gbc.gridx = 0;
         gbc.gridy = 0;
         gbc.weightx = 0;
-        panel.add(new JLabel("关键字"), gbc);
+        panel.add(new JLabel("资源ID"), gbc);
 
         gbc.gridx = 1;
-        gbc.weightx = 0.65;
-        panel.add(keywordField, gbc);
+        gbc.weightx = 0.12;
+        panel.add(resourceIdBox, gbc);
 
         gbc.gridx = 2;
         gbc.weightx = 0;
-        panel.add(new JLabel("等级"), gbc);
+        panel.add(new JLabel("关键字"), gbc);
 
         gbc.gridx = 3;
-        gbc.weightx = 0.2;
+        gbc.weightx = 0.35;
+        panel.add(keywordField, gbc);
+
+        gbc.gridx = 4;
+        gbc.weightx = 0;
+        panel.add(new JLabel("操作"), gbc);
+
+        gbc.gridx = 5;
+        gbc.weightx = 0.18;
+        panel.add(actionBox, gbc);
+
+        gbc.gridx = 6;
+        gbc.weightx = 0;
+        panel.add(new JLabel("等级"), gbc);
+
+        gbc.gridx = 7;
+        gbc.weightx = 0.12;
         panel.add(levelFilterBox, gbc);
 
-        JButton queryBtn = new JButton("查询资源");
+        JButton queryBtn = new JButton("访问资源");
+        stylePrimary(queryBtn);
         queryBtn.addActionListener(e -> runApReq());
-        gbc.gridx = 4;
+        gbc.gridx = 8;
         gbc.weightx = 0;
         panel.add(queryBtn, gbc);
 
@@ -282,11 +437,16 @@ public class ClientUI extends JFrame {
 
     private JPanel buildBottomPanel() {
         JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(BorderFactory.createTitledBorder("联调日志"));
+        panel.setOpaque(true);
+        panel.setBackground(Color.WHITE);
+        panel.setBorder(sectionBorder("联调日志"));
         logArea.setEditable(false);
-        logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
-        panel.add(new JScrollPane(logArea), BorderLayout.CENTER);
-        panel.setPreferredSize(new Dimension(0, 220));
+        logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        styleTextArea(logArea, 8);
+        JScrollPane logScroll = new JScrollPane(logArea);
+        logScroll.getViewport().setBackground(logArea.getBackground());
+        panel.add(logScroll, BorderLayout.CENTER);
+        panel.setPreferredSize(new Dimension(0, 200));
         return panel;
     }
 
@@ -344,9 +504,11 @@ public class ClientUI extends JFrame {
     private void resetState() {
         hasTgt = false;
         hasSt = false;
+        kerberos.clearSessionState();
         initStepPanel();
         refreshTicketPanel();
         resultArea.setText("");
+        cipherTextArea.setText("");
         logArea.setText("");
         loginLogArea.setText("");
         statusBar.setText("未登录");
@@ -449,15 +611,22 @@ public class ClientUI extends JFrame {
             return;
         }
 
-        String keyword = keywordField.getText().trim();
-        Integer levelFilter = parseLevelFilter();
-        appendLog("发送 AP_REQ，开始访问图书资源。关键字=" + (keyword.isEmpty() ? "无" : keyword)
+        String resourceId = (String) resourceIdBox.getSelectedItem();
+        String kw = keywordField.getText().trim();
+        if (kw.isEmpty() && resourceId != null) {
+            kw = resourceId;
+        }
+        final String apKeyword = kw;
+        final int apAction = parseActionCode();
+        final Integer levelFilter = parseLevelFilter();
+        appendLog("发送 AP_REQ，资源ID=" + resourceId + "，action=" + apAction
+                + "，关键字=" + (apKeyword.isEmpty() ? "无" : apKeyword)
                 + "，等级筛选=" + levelFilterBox.getSelectedItem());
-        boolean internal = isInternalNetwork();
+        final boolean internal = isInternalNetwork();
         new SwingWorker<ApResult, Void>() {
             @Override
             protected ApResult doInBackground() {
-                return onApReq(keyword, levelFilter, internal);
+                return onApReq(apKeyword, levelFilter, internal, apAction);
             }
 
             @Override
@@ -469,11 +638,13 @@ public class ClientUI extends JFrame {
                         setStepStatus(5, "成功");
                         resultArea.setText(result.payload);
                         appendLog("AP_REP 成功，返回资源数据。");
+                        refreshCipherTextPanel();
                     } else {
                         setStepStatus(4, "失败");
                         setStepStatus(5, "失败");
                         resultArea.setText(result.payload != null ? result.payload : "访问失败：ERR_PERMISSION_DENIED");
                         appendLog("AP_REP 失败。");
+                        refreshCipherTextPanel();
                     }
                 } catch (Exception e) {
                     setStepStatus(4, "失败");
@@ -483,6 +654,14 @@ public class ClientUI extends JFrame {
                 }
             }
         }.execute();
+    }
+
+    private int parseActionCode() {
+        String selected = (String) actionBox.getSelectedItem();
+        if (selected != null && selected.contains("2")) {
+            return 2;
+        }
+        return 1;
     }
 
     private Integer parseLevelFilter() {
@@ -521,6 +700,12 @@ public class ClientUI extends JFrame {
                 hasSt && se > 0 ? LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(se), java.time.ZoneId.systemDefault()).format(TIME_FMT)
                         : (hasSt ? LocalDateTime.now().plusMinutes(30).format(TIME_FMT) : "-")
         });
+        refreshCipherTextPanel();
+    }
+
+    private void refreshCipherTextPanel() {
+        cipherTextArea.setText(kerberos.formatCipherTextSummary());
+        cipherTextArea.setCaretPosition(0);
     }
 
     private boolean isInternalNetwork() {
@@ -560,13 +745,13 @@ public class ClientUI extends JFrame {
         }
     }
 
-    private ApResult onApReq(String keyword, Integer levelFilter, boolean internalNetwork) {
+    private ApResult onApReq(String keyword, Integer levelFilter, boolean internalNetwork, int action) {
         if (kerberos.settings().mockEnabled()) {
             return buildDemoApResult(keyword, levelFilter);
         }
         try {
             KerberosClientService.ApExchangeResult r =
-                    kerberos.sendApRequest(keyword, levelFilter, internalNetwork);
+                    kerberos.sendApRequest(keyword, levelFilter, internalNetwork, action);
             String display = r.displayText();
             if (r.success()) {
                 if (display.startsWith("{")) {
@@ -638,6 +823,12 @@ public class ClientUI extends JFrame {
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
+            try {
+                FlatLightLaf.setup();
+                UIManager.put("defaultFont", new FontUIResource(UI_FONT));
+                UIManager.setLookAndFeel(new FlatLightLaf());
+            } catch (Exception ignored) {
+            }
             ClientUI ui = new ClientUI();
             ui.setVisible(true);
         });

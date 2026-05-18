@@ -1,5 +1,7 @@
 package com.netclass.library.client.config;
 
+import com.netclass.library.common.crypto.CryptoMode;
+import com.netclass.library.common.net.NetworkChaos;
 import com.netclass.library.common.packet.HeaderMac;
 
 import java.io.IOException;
@@ -8,10 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 
-/**
- * Loads {@code application.properties} from the client module classpath, then merges optional
- * {@code application-local.properties} (gitignored) for machine-specific IPs during联调.
- */
 public final class ClientSettings {
 
     private final String kdcHost;
@@ -25,6 +23,9 @@ public final class ClientSettings {
     private final int frameMaxBytes;
     private final boolean mockEnabled;
     private final byte[] protocolKey;
+    private final CryptoMode cryptoMode;
+    private final NetworkChaos networkChaos;
+    private final boolean stAutoRenew;
 
     private ClientSettings(
             String kdcHost,
@@ -37,7 +38,10 @@ public final class ClientSettings {
             List<Long> retryDelaysMs,
             int frameMaxBytes,
             boolean mockEnabled,
-            byte[] protocolKey
+            byte[] protocolKey,
+            CryptoMode cryptoMode,
+            NetworkChaos networkChaos,
+            boolean stAutoRenew
     ) {
         this.kdcHost = kdcHost;
         this.kdcPort = kdcPort;
@@ -50,6 +54,9 @@ public final class ClientSettings {
         this.frameMaxBytes = frameMaxBytes;
         this.mockEnabled = mockEnabled;
         this.protocolKey = protocolKey;
+        this.cryptoMode = cryptoMode;
+        this.networkChaos = networkChaos;
+        this.stAutoRenew = stAutoRenew;
     }
 
     public static ClientSettings load() throws IOException {
@@ -65,33 +72,27 @@ public final class ClientSettings {
             }
         }
 
-        String kdcHost = p.getProperty("kdc.host", "192.168.1.102");
-        int kdcPort = Integer.parseInt(p.getProperty("kdc.port", "8888"));
-        String libraryHost = p.getProperty("library.host", "192.168.1.103");
-        int libraryPort = Integer.parseInt(p.getProperty("library.port", "9999"));
-        int connectTimeoutMs = Integer.parseInt(p.getProperty("connect.timeout.ms", "3000"));
-        int readTimeoutMs = Integer.parseInt(p.getProperty("read.timeout.ms", "3000"));
         int retryMax = Integer.parseInt(p.getProperty("retry.max", "3"));
-        int frameMaxBytes = Integer.parseInt(p.getProperty("frame.max.bytes", "1048576"));
-        boolean mock = Boolean.parseBoolean(p.getProperty("client.mock.enabled", "false"));
-        String keyHex = p.getProperty(
-                "protocol.key.hex",
-                "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90");
-
-        List<Long> delays = parseDelays(p.getProperty("retry.delays.ms", "500,1000,2000"), retryMax);
+        double dropProb = Double.parseDouble(p.getProperty("network.drop.probability", "0.10"));
+        long delayMs = Long.parseLong(p.getProperty("network.extra.delay.ms", "0"));
 
         return new ClientSettings(
-                kdcHost,
-                kdcPort,
-                libraryHost,
-                libraryPort,
-                connectTimeoutMs,
-                readTimeoutMs,
+                p.getProperty("kdc.host", "192.168.1.102"),
+                Integer.parseInt(p.getProperty("kdc.port", "8888")),
+                p.getProperty("library.host", "192.168.1.103"),
+                Integer.parseInt(p.getProperty("library.port", "9999")),
+                Integer.parseInt(p.getProperty("connect.timeout.ms", "3000")),
+                Integer.parseInt(p.getProperty("read.timeout.ms", "3000")),
                 retryMax,
-                delays,
-                frameMaxBytes,
-                mock,
-                HeaderMac.parseProtocolKeyHex(keyHex)
+                parseDelays(p.getProperty("retry.delays.ms", "500,1000,2000"), retryMax),
+                Integer.parseInt(p.getProperty("frame.max.bytes", "1048576")),
+                Boolean.parseBoolean(p.getProperty("client.mock.enabled", "false")),
+                HeaderMac.parseProtocolKeyHex(p.getProperty(
+                        "protocol.key.hex",
+                        "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90")),
+                CryptoMode.parse(p.getProperty("crypto.mode", "aes")),
+                new NetworkChaos(dropProb, delayMs),
+                Boolean.parseBoolean(p.getProperty("client.st.auto.renew", "true"))
         );
     }
 
@@ -156,5 +157,17 @@ public final class ClientSettings {
 
     public byte[] protocolKey() {
         return protocolKey;
+    }
+
+    public CryptoMode cryptoMode() {
+        return cryptoMode;
+    }
+
+    public NetworkChaos networkChaos() {
+        return networkChaos;
+    }
+
+    public boolean stAutoRenew() {
+        return stAutoRenew;
     }
 }
