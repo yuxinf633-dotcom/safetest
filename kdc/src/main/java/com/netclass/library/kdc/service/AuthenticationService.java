@@ -50,14 +50,18 @@ public final class AuthenticationService {
             return err(ErrorPayload.freqLimit());
         }
 
+        String net = externalNetwork ? "EXTERNAL" : "INTERNAL";
         var userOpt = directory.findUser(userId);
         if (userOpt.isEmpty()) {
+            directory.recordAuthFailure(userId, "AS_AUTH", net, "user not found or locked");
             return err(StatusCodes.ERR_USER_NOT_FOUND, "ERR_USER_NOT_FOUND", userId);
         }
         KdcUserRecord user = userOpt.get();
         if (!constantTimeHexEquals(passwordHash, user.passwordHashHexLower())) {
+            directory.recordAuthFailure(userId, "AS_AUTH", net, "password mismatch");
             return err(StatusCodes.ERR_AUTH_FAILED, "ERR_AS_AUTH_FAILED", "password mismatch");
         }
+        directory.clearAuthFailures(userId);
 
         try {
             CryptoMode mode = settings.cryptoMode();

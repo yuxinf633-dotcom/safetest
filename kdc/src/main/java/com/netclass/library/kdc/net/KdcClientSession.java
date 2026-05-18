@@ -10,6 +10,7 @@ import com.netclass.library.kdc.config.KdcSettings;
 import com.netclass.library.kdc.directory.KdcDirectory;
 import com.netclass.library.kdc.service.AuthenticationService;
 import com.netclass.library.kdc.service.KdcServiceResult;
+import com.netclass.library.kdc.service.RegistrationService;
 import com.netclass.library.kdc.service.TicketGrantingService;
 
 import java.net.Socket;
@@ -28,6 +29,7 @@ public final class KdcClientSession implements Runnable {
     private final KdcDirectory directory;
     private final AuthenticationService authenticationService;
     private final TicketGrantingService ticketGrantingService;
+    private final RegistrationService registrationService;
 
     public KdcClientSession(Socket socket, KdcSettings settings) {
         this.socket = socket;
@@ -35,6 +37,7 @@ public final class KdcClientSession implements Runnable {
         this.directory = KdcDirectory.create(settings);
         this.authenticationService = new AuthenticationService(settings, directory);
         this.ticketGrantingService = new TicketGrantingService(settings, directory);
+        this.registrationService = new RegistrationService(directory);
     }
 
     @Override
@@ -52,6 +55,7 @@ public final class KdcClientSession implements Runnable {
             KdcServiceResult outcome = switch (msgType) {
                 case ProtocolConstants.MSG_AS_REQ -> authenticationService.process(payload, extNet);
                 case ProtocolConstants.MSG_TGS_REQ -> ticketGrantingService.process(payload, extNet);
+                case ProtocolConstants.MSG_REGISTER_REQ -> registrationService.process(payload);
                 default -> new KdcServiceResult(
                         ErrorPayload.of(StatusCodes.ERR_BAD_REQUEST, "ERR_UNKNOWN_MSG",
                                 "unsupported msgType=0x" + Integer.toHexString(msgType & 0xff)).toJsonBytes(),

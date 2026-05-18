@@ -21,6 +21,8 @@ public final class ProtocolConstants {
     public static final byte MSG_AP_REQ = 0x05;
     public static final byte MSG_AP_REP = 0x06;
     public static final byte MSG_ERR = 0x07;
+    public static final byte MSG_REGISTER_REQ = 0x08;
+    public static final byte MSG_REGISTER_REP = 0x09;
 
     private ProtocolConstants() {
     }

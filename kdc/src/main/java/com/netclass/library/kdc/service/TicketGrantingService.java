@@ -100,6 +100,9 @@ public final class TicketGrantingService {
             return err(StatusCodes.ERR_AUTH_FAILED, "ERR_TGS_AUTH_FAILED", authErr);
         }
 
+        if (directory.isRevoked(clientId)) {
+            return err(StatusCodes.ERR_TICKET_EXPIRED, "ERR_TICKET_REVOKED", "account tickets revoked");
+        }
         var userOpt = directory.findUser(clientId);
         if (userOpt.isEmpty()) {
             return err(StatusCodes.ERR_USER_NOT_FOUND, "ERR_USER_NOT_FOUND", clientId);

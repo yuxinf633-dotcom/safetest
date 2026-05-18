@@ -8,6 +8,8 @@ import java.util.Optional;
 
 public final class JdbcKdcDirectory implements KdcDirectory {
 
+    private static final int MAX_FAILURES = 5;
+
     private final String jdbcUrl;
     private final String user;
     private final String password;
@@ -20,7 +22,8 @@ public final class JdbcKdcDirectory implements KdcDirectory {
 
     @Override
     public Optional<KdcUserRecord> findUser(String userId) {
-        String sql = "SELECT user_id, password_hash, user_level, account_status FROM kdc_user_credentials WHERE user_id = ?";
+        String sql = "SELECT user_id, password_hash, user_level, account_status, failed_login_count "
+                + "FROM kdc_user_credentials WHERE user_id = ?";
         try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, userId);
@@ -29,6 +32,13 @@ public final class JdbcKdcDirectory implements KdcDirectory {
                     return Optional.empty();
                 }
                 if (rs.getInt("account_status") != 1) {
+                    return Optional.empty();
+                }
+                if (rs.getInt("failed_login_count") >= MAX_FAILURES) {
+                    System.err.println("[KDC-DB] account locked: " + userId);
+                    return Optional.empty();
+                }
+                if (isRevoked(userId)) {
                     return Optional.empty();
                 }
                 return Optional.of(new KdcUserRecord(
@@ -40,6 +50,74 @@ public final class JdbcKdcDirectory implements KdcDirectory {
         } catch (Exception e) {
             System.err.println("[KDC-DB] findUser failed: " + e.getMessage());
             return Optional.empty();
+        }
+    }
+
+    @Override
+    public boolean registerUser(String userId, String passwordHashHex, int userLevel, String displayName) {
+        String role = userLevel >= 3 ? "ADMIN" : (userLevel >= 2 ? "LIBRARIAN" : "READER");
+        String sql = "INSERT INTO kdc_user_credentials (user_id, password_hash, user_level, role_code, display_name) "
+                + "VALUES (?, ?, ?, ?, ?)";
+        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, userId);
+            ps.setString(2, passwordHashHex.toLowerCase());
+            ps.setInt(3, userLevel);
+            ps.setString(4, role);
+            ps.setString(5, displayName == null ? userId : displayName);
+            ps.executeUpdate();
+            return true;
+        } catch (Exception e) {
+            System.err.println("[KDC-DB] registerUser: " + e.getMessage());
+            return false;
+        }
+    }
+
+    @Override
+    public void recordAuthFailure(String userId, String failureType, String networkType, String detail) {
+        String logSql = "INSERT INTO kdc_auth_failure_log (user_id, failure_type, network_type, detail) VALUES (?, ?, ?, ?)";
+        String incSql = "UPDATE kdc_user_credentials SET failed_login_count = failed_login_count + 1, last_failed_at = NOW() "
+                + "WHERE user_id = ?";
+        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password)) {
+            try (PreparedStatement ps = c.prepareStatement(logSql)) {
+                ps.setString(1, userId);
+                ps.setString(2, failureType);
+                ps.setString(3, networkType);
+                ps.setString(4, detail);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(incSql)) {
+                ps.setString(1, userId);
+                ps.executeUpdate();
+            }
+        } catch (Exception e) {
+            System.err.println("[KDC-DB] recordAuthFailure: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public void clearAuthFailures(String userId) {
+        String sql = "UPDATE kdc_user_credentials SET failed_login_count = 0, last_failed_at = NULL WHERE user_id = ?";
+        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, userId);
+            ps.executeUpdate();
+        } catch (Exception e) {
+            System.err.println("[KDC-DB] clearAuthFailures: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public boolean isRevoked(String userId) {
+        String sql = "SELECT 1 FROM kdc_ticket_revocation WHERE user_id = ? LIMIT 1";
+        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, userId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (Exception e) {
+            return false;
         }
     }
 }

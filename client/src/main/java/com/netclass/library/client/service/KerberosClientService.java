@@ -424,6 +424,12 @@ public final class KerberosClientService {
             String b64 = o.get("downloadBase64").getAsString();
             sb.append("\n[downloadBase64 长度=").append(b64.length()).append(" 字符]");
         }
+        if (o.has("businessData") && !o.get("businessData").isJsonNull()) {
+            String biz = o.get("businessData").getAsString();
+            if (!biz.isEmpty()) {
+                sb.append("\n").append(biz.replace("\\n", "\n"));
+            }
+        }
         return sb.length() > 0 ? sb.toString() : o.toString();
     }
 

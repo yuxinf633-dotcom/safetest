@@ -39,6 +39,17 @@ public final class InMemoryKdcDirectory {
         return Optional.ofNullable(USERS.get(userId));
     }
 
+    public static boolean registerUser(String userId, String passwordHashHex, int userLevel) {
+        if (userId == null || userId.isBlank() || USERS.containsKey(userId)) {
+            return false;
+        }
+        if (userLevel < 1 || userLevel > 3) {
+            return false;
+        }
+        put(new KdcUserRecord(userId, passwordHashHex.toLowerCase(), userLevel));
+        return true;
+    }
+
     /** Full 32-byte key material from SHA-256 hex (used for constant-time password hash comparison). */
     public static byte[] userAesKeyFromPasswordHashHex(String passwordHashHex) {
         String compact = passwordHashHex.replaceAll("\\s+", "").toLowerCase();

@@ -1,0 +1,16 @@
+package com.netclass.library.server.security;
+
+import com.netclass.library.server.config.LibrarySettings;
+import com.netclass.library.server.db.JdbcSupport;
+
+public interface RevocationRepository {
+
+    boolean isRevoked(String userId);
+
+    static RevocationRepository create(LibrarySettings settings) {
+        if (settings.jdbcUrl() != null && !settings.jdbcUrl().isBlank()) {
+            return new JdbcRevocationRepository(new JdbcSupport(settings.jdbcUrl(), settings.jdbcUser(), settings.jdbcPassword()));
+        }
+        return userId -> false;
+    }
+}
