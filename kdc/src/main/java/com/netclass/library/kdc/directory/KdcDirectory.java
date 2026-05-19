@@ -15,7 +15,7 @@ public interface KdcDirectory {
 
     void clearAuthFailures(String userId);
 
-    boolean isRevoked(String userId);
+    boolean isTicketRevoked(String userId, long ticketIssuedAtMillis);
 
     static KdcDirectory create(KdcSettings settings) {
         if (settings.jdbcUrl() != null && !settings.jdbcUrl().isBlank()) {

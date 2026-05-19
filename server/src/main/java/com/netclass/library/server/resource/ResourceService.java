@@ -21,14 +21,14 @@ public final class ResourceService {
                 "Laboratory Confidential Manual",
                 2,
                 2,
-                "内部资源：实验室安全规范、设备使用说明。",
+                "内部资源：实验室安全规范、设备使用说明、研究资料摘要。",
                 "library-data/lab_manual.txt"));
         resources.put(3001, new ResourceEntity(
                 3001,
                 "Classified School History Archive 1952",
                 3,
                 2,
-                "机密资源：校史馆藏档案摘要，仅允许馆长在内网环境访问。",
+                "涉密资源：校史馆藏档案摘要，仅允许管理员在内网环境访问。",
                 "library-data/history_1952.txt"));
     }
 

@@ -11,8 +11,6 @@ public final class ProtocolConstants {
 
     /** DES for Reserved algorithm byte. */
     public static final byte ALGO_DES = 0x01;
-    /** AES + PacketSeal for Reserved algorithm byte. */
-    public static final byte ALGO_AES = 0x02;
 
     public static final byte MSG_AS_REQ = 0x01;
     public static final byte MSG_AS_REP = 0x02;

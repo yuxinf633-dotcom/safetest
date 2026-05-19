@@ -1,6 +1,5 @@
 package com.netclass.library.client.config;
 
-import com.netclass.library.common.crypto.CryptoMode;
 import com.netclass.library.common.net.NetworkChaos;
 import com.netclass.library.common.packet.HeaderMac;
 
@@ -23,7 +22,6 @@ public final class ClientSettings {
     private final int frameMaxBytes;
     private final boolean mockEnabled;
     private final byte[] protocolKey;
-    private final CryptoMode cryptoMode;
     private final NetworkChaos networkChaos;
     private final boolean stAutoRenew;
 
@@ -39,7 +37,6 @@ public final class ClientSettings {
             int frameMaxBytes,
             boolean mockEnabled,
             byte[] protocolKey,
-            CryptoMode cryptoMode,
             NetworkChaos networkChaos,
             boolean stAutoRenew
     ) {
@@ -54,7 +51,6 @@ public final class ClientSettings {
         this.frameMaxBytes = frameMaxBytes;
         this.mockEnabled = mockEnabled;
         this.protocolKey = protocolKey;
-        this.cryptoMode = cryptoMode;
         this.networkChaos = networkChaos;
         this.stAutoRenew = stAutoRenew;
     }
@@ -90,7 +86,6 @@ public final class ClientSettings {
                 HeaderMac.parseProtocolKeyHex(p.getProperty(
                         "protocol.key.hex",
                         "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90")),
-                CryptoMode.parse(p.getProperty("crypto.mode", "aes")),
                 new NetworkChaos(dropProb, delayMs),
                 Boolean.parseBoolean(p.getProperty("client.st.auto.renew", "true"))
         );
@@ -157,10 +152,6 @@ public final class ClientSettings {
 
     public byte[] protocolKey() {
         return protocolKey;
-    }
-
-    public CryptoMode cryptoMode() {
-        return cryptoMode;
     }
 
     public NetworkChaos networkChaos() {

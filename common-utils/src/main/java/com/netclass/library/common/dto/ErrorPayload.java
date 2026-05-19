@@ -1,5 +1,6 @@
 package com.netclass.library.common.dto;
 
+import com.google.gson.Gson;
 import com.netclass.library.common.StatusCodes;
 
 import java.nio.charset.StandardCharsets;
@@ -8,16 +9,14 @@ import java.nio.charset.StandardCharsets;
  * 三端统一错误 JSON：{@code status} + {@code errorCode} + {@code message}。
  */
 public record ErrorPayload(int status, String errorCode, String message) {
+    private static final Gson GSON = new Gson();
 
     public byte[] toJsonBytes() {
         return toJson().getBytes(StandardCharsets.UTF_8);
     }
 
     public String toJson() {
-        return "{\"status\":" + status
-                + ",\"errorCode\":\"" + escape(errorCode)
-                + "\",\"message\":\"" + escape(message)
-                + "\"}";
+        return GSON.toJson(this);
     }
 
     public static ErrorPayload of(int status, String errorCode, String message) {
@@ -47,10 +46,4 @@ public record ErrorPayload(int status, String errorCode, String message) {
         };
     }
 
-    private static String escape(String value) {
-        if (value == null) {
-            return "";
-        }
-        return value.replace("\\", "\\\\").replace("\"", "\\\"");
-    }
 }

@@ -76,4 +76,17 @@ final class JdbcUserAdminRepository implements UserAdminRepository {
             return false;
         }
     }
+
+    @Override
+    public boolean clearTicketRevocation(String userId) {
+        String sql = "DELETE FROM kdc_ticket_revocation WHERE user_id = ?";
+        try (Connection c = jdbc.open(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, userId);
+            ps.executeUpdate();
+            return true;
+        } catch (Exception e) {
+            System.err.println("[Lib-DB] clear revoke: " + e.getMessage());
+            return false;
+        }
+    }
 }

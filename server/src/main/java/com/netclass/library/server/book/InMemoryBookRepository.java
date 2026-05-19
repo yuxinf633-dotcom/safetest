@@ -11,10 +11,14 @@ final class InMemoryBookRepository implements BookRepository {
     private final Map<Integer, BookEntity> books = new ConcurrentHashMap<>();
 
     InMemoryBookRepository() {
-        put(new BookEntity(1001, null, "高等数学(第七版)", "同济大学", "理工", "A区-1架", 10, 8, 1, "EBOOK_PUBLIC", 1001, 1));
-        put(new BookEntity(1002, null, "计算机网络(第8版)", "谢希仁", "理工", "A区-2架", 5, 3, 1, "PHYSICAL", null, 1));
-        put(new BookEntity(2001, null, "实验室保密手册", "实验中心", "内部", "B区-保密柜", 3, 2, 2, "EBOOK_INTERNAL", 2001, 1));
-        put(new BookEntity(3001, null, "校史绝密档案1952", "校史馆", "珍藏", "C区-绝密库", 1, 1, 3, "EBOOK_INTERNAL", 3001, 1));
+        put(new BookEntity(1001, "9787040396614", "高等数学(第七版)", "同济大学", "理工",
+                "A区1架", 10, 8, 1, "EBOOK_PUBLIC", 1001, 1));
+        put(new BookEntity(1002, "9787121411748", "计算机网络(第8版)", "谢希仁", "理工",
+                "A区2架", 5, 3, 1, "PHYSICAL", null, 1));
+        put(new BookEntity(2001, null, "实验室保密手册", "实验中心", "内部",
+                "B区保密柜", 3, 2, 2, "EBOOK_INTERNAL", 2001, 1));
+        put(new BookEntity(3001, null, "校史绝密档案1952", "校史馆", "珍藏",
+                "C区绝密库", 1, 1, 3, "EBOOK_INTERNAL", 3001, 1));
     }
 
     private void put(BookEntity b) {
@@ -51,10 +55,10 @@ final class InMemoryBookRepository implements BookRepository {
         if (old == null) {
             return false;
         }
-        int avail = Math.max(0, old.availableCount() + availableDelta);
+        int available = Math.max(0, old.availableCount() + availableDelta);
         books.put(bookId, new BookEntity(
                 old.bookId(), old.isbn(), old.title(), old.author(), old.category(), old.location(),
-                old.totalCount(), avail, old.securityLevel(), old.ebookType(), old.catalogResId(), shelfStatus
+                old.totalCount(), available, old.securityLevel(), old.ebookType(), old.catalogResId(), shelfStatus
         ));
         return true;
     }

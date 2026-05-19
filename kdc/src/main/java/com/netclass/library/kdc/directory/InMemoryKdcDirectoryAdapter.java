@@ -8,13 +8,10 @@ final class InMemoryKdcDirectoryAdapter implements KdcDirectory {
 
     private static final int MAX_FAILURES = 5;
     private final Map<String, Integer> failures = new ConcurrentHashMap<>();
-    private final Map<String, Boolean> revoked = new ConcurrentHashMap<>();
+    private final Map<String, Long> revokedAtMillis = new ConcurrentHashMap<>();
 
     @Override
     public Optional<KdcUserRecord> findUser(String userId) {
-        if (isRevoked(userId)) {
-            return Optional.empty();
-        }
         if (failures.getOrDefault(userId, 0) >= MAX_FAILURES) {
             return Optional.empty();
         }
@@ -38,7 +35,8 @@ final class InMemoryKdcDirectoryAdapter implements KdcDirectory {
     }
 
     @Override
-    public boolean isRevoked(String userId) {
-        return Boolean.TRUE.equals(revoked.get(userId));
+    public boolean isTicketRevoked(String userId, long ticketIssuedAtMillis) {
+        Long revokedAt = revokedAtMillis.get(userId);
+        return revokedAt != null && ticketIssuedAtMillis <= revokedAt;
     }
 }

@@ -1,7 +1,7 @@
 package com.netclass.library.client.session;
 
 /**
- * 客户端 Kerberos 会话状态（票据池 + 密文展示缓存）。
+ * Client-side Kerberos session state: tickets, session keys and protocol trace cache.
  */
 public final class KerberosSession {
 
@@ -11,6 +11,7 @@ public final class KerberosSession {
     private volatile byte[] kcTgs;
     private volatile String ticketSt;
     private volatile byte[] kcV;
+    private volatile int userLevel;
     private volatile long tgtExpireAtMillis;
     private volatile long stExpireAtMillis;
 
@@ -28,6 +29,7 @@ public final class KerberosSession {
         kcTgs = null;
         ticketSt = null;
         kcV = null;
+        userLevel = 0;
         tgtExpireAtMillis = 0L;
         stExpireAtMillis = 0L;
         wireAsEncPartB64 = null;
@@ -84,6 +86,14 @@ public final class KerberosSession {
 
     public void setKcV(byte[] kcV) {
         this.kcV = kcV;
+    }
+
+    public int userLevel() {
+        return userLevel;
+    }
+
+    public void setUserLevel(int userLevel) {
+        this.userLevel = userLevel;
     }
 
     public long tgtExpireAtMillis() {

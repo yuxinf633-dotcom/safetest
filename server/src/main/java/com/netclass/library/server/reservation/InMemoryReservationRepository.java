@@ -13,7 +13,7 @@ final class InMemoryReservationRepository implements ReservationRepository {
     @Override
     public long create(String userId, int bookId) {
         long id = seq.incrementAndGet();
-        waiting.add("#" + id + " " + userId + " → bookId=" + bookId);
+        waiting.add("#" + id + " " + userId + " -> bookId=" + bookId);
         return id;
     }
 

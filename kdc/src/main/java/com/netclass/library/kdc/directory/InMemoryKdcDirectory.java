@@ -51,7 +51,7 @@ public final class InMemoryKdcDirectory {
     }
 
     /** Full 32-byte key material from SHA-256 hex (used for constant-time password hash comparison). */
-    public static byte[] userAesKeyFromPasswordHashHex(String passwordHashHex) {
+    public static byte[] userHashKeyMaterialFromPasswordHashHex(String passwordHashHex) {
         String compact = passwordHashHex.replaceAll("\\s+", "").toLowerCase();
         if (compact.length() != 64) {
             throw new IllegalArgumentException("passwordHash must be 64 hex chars");
@@ -61,7 +61,7 @@ public final class InMemoryKdcDirectory {
 
     /** First 8 bytes of password hash material — DES key for AS_REP encPart (user long-term secret). */
     public static byte[] userDesKeyFromPasswordHashHex(String passwordHashHex) {
-        byte[] full = userAesKeyFromPasswordHashHex(passwordHashHex);
+        byte[] full = userHashKeyMaterialFromPasswordHashHex(passwordHashHex);
         return Arrays.copyOf(full, DesCbcPkcs5.KEY_LENGTH_BYTES);
     }
 }

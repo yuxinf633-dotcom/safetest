@@ -4,9 +4,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.netclass.library.common.ProtocolConstants;
 import com.netclass.library.common.StatusCodes;
-import com.netclass.library.common.crypto.CryptoMode;
 import com.netclass.library.common.crypto.SessionCrypto;
+import com.netclass.library.common.dto.AsEncPartPayload;
+import com.netclass.library.common.dto.AsResponsePayload;
 import com.netclass.library.common.dto.ErrorPayload;
+import com.netclass.library.common.dto.TgtTicketPayload;
 import com.netclass.library.common.log.DistributedLogger;
 import com.netclass.library.kdc.config.KdcSettings;
 import com.netclass.library.kdc.directory.InMemoryKdcDirectory;
@@ -64,44 +66,46 @@ public final class AuthenticationService {
         directory.clearAuthFailures(userId);
 
         try {
-            CryptoMode mode = settings.cryptoMode();
-            byte[] kcTgs = SessionCrypto.randomSessionKey(mode);
+            byte[] kcTgs = SessionCrypto.randomSessionKey();
             long issuedAt = System.currentTimeMillis();
             long lifetimeSec = InMemoryKdcDirectory.DEFAULT_LIFETIME_SEC;
 
-            JsonObject tgtInner = new JsonObject();
-            tgtInner.addProperty("clientId", user.userId());
-            tgtInner.addProperty("tgsId", TGS_NAME);
-            tgtInner.addProperty("issuedAt", issuedAt);
-            tgtInner.addProperty("kcTgs", Base64.getEncoder().encodeToString(kcTgs));
-            tgtInner.addProperty("lifetimeSec", lifetimeSec);
+            String kcTgsBase64 = Base64.getEncoder().encodeToString(kcTgs);
+            TgtTicketPayload tgtInner = new TgtTicketPayload(
+                    user.userId(),
+                    TGS_NAME,
+                    issuedAt,
+                    kcTgsBase64,
+                    lifetimeSec
+            );
 
             byte[] tgtCipher = SessionCrypto.encryptTicket(
-                    tgtInner.toString().getBytes(StandardCharsets.UTF_8),
-                    settings.tgsMasterKey(),
-                    mode
+                    tgtInner.toJsonBytes(),
+                    settings.tgsMasterKey()
             );
 
-            JsonObject encInner = new JsonObject();
-            encInner.addProperty("kcTgs", Base64.getEncoder().encodeToString(kcTgs));
-            encInner.addProperty("nonce", nonce);
-            encInner.addProperty("tgsName", TGS_NAME);
-            encInner.addProperty("lifetimeSec", lifetimeSec);
+            AsEncPartPayload encInner = new AsEncPartPayload(
+                    kcTgsBase64,
+                    nonce,
+                    TGS_NAME,
+                    lifetimeSec,
+                    user.userLevel()
+            );
 
-            byte[] userKey = SessionCrypto.userKeyFromPasswordHashHex(passwordHash, mode);
+            byte[] userKey = SessionCrypto.userKeyFromPasswordHashHex(passwordHash);
             byte[] encPartCipher = SessionCrypto.seal(
-                    encInner.toString().getBytes(StandardCharsets.UTF_8),
-                    userKey,
-                    mode
+                    encInner.toJsonBytes(),
+                    userKey
             );
 
-            JsonObject rep = new JsonObject();
-            rep.addProperty("ticketTgt", Base64.getEncoder().encodeToString(tgtCipher));
-            rep.addProperty("encPart", Base64.getEncoder().encodeToString(encPartCipher));
+            AsResponsePayload rep = new AsResponsePayload(
+                    Base64.getEncoder().encodeToString(tgtCipher),
+                    Base64.getEncoder().encodeToString(encPartCipher)
+            );
 
             DistributedLogger.logEvent("KDC-AS", "EXEC", StatusCodes.SUCCESS, 0,
                     ProtocolConstants.MSG_AS_REP, userId, "TGT issued");
-            return new KdcServiceResult(rep.toString().getBytes(StandardCharsets.UTF_8), ProtocolConstants.MSG_AS_REP);
+            return new KdcServiceResult(rep.toJson().getBytes(StandardCharsets.UTF_8), ProtocolConstants.MSG_AS_REP);
         } catch (Exception e) {
             return err(StatusCodes.ERR_INTERNAL, "ERR_AS_INTERNAL", e.getMessage());
         }
@@ -117,8 +121,8 @@ public final class AuthenticationService {
 
     private static boolean constantTimeHexEquals(String a, String b) {
         try {
-            byte[] ab = InMemoryKdcDirectory.userAesKeyFromPasswordHashHex(a);
-            byte[] bb = InMemoryKdcDirectory.userAesKeyFromPasswordHashHex(b);
+            byte[] ab = InMemoryKdcDirectory.userHashKeyMaterialFromPasswordHashHex(a);
+            byte[] bb = InMemoryKdcDirectory.userHashKeyMaterialFromPasswordHashHex(b);
             return MessageDigest.isEqual(ab, bb);
         } catch (Exception e) {
             return false;

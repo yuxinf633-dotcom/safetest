@@ -3,6 +3,7 @@ package com.netclass.library.server.business;
 import com.netclass.library.common.ActionCodes;
 import com.netclass.library.common.StatusCodes;
 import com.netclass.library.common.dto.BusinessRequest;
+import com.netclass.library.common.dto.BusinessResultPayload;
 import com.netclass.library.common.dto.DecryptedTicket;
 import com.netclass.library.server.admin.UserAdminRepository;
 import com.netclass.library.server.audit.AuditRepository;
@@ -15,16 +16,29 @@ import com.netclass.library.server.config.LibrarySettings;
 import com.netclass.library.server.reservation.ReservationRepository;
 import com.netclass.library.server.security.RevocationRepository;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 /**
- * 图书馆业务：借阅、预约、审核、管理（action 3–9）。
+ * Library workflows for borrow, reservation, audit, shelf management, and user administration.
  */
 public final class LibraryBusinessService {
 
-    public record BusinessOutcome(int status, String message, String data) {
+    public record BusinessOutcome(int status, String message, BusinessResultPayload result) {
+        public String auditText() {
+            if (result == null) {
+                return message;
+            }
+            String attrs = result.attributes() == null || result.attributes().isEmpty()
+                    ? ""
+                    : " " + result.attributes();
+            String lines = result.lines() == null || result.lines().isEmpty()
+                    ? ""
+                    : " " + String.join("; ", result.lines());
+            return message + attrs + lines;
+        }
     }
 
     private final BookRepository books;
@@ -48,24 +62,25 @@ public final class LibraryBusinessService {
         String userId = ticket.clientId();
         int level = ticket.userLevel();
 
-        if (revocations.isRevoked(userId)) {
+        if (revocations.isTicketRevoked(userId, ticket.issuedAt())) {
             return finish(userId, action, externalNetwork, req.resourceId(),
-                    new BusinessOutcome(StatusCodes.ERR_TICKET_EXPIRED, "账号已被强制下线", null));
+                    fail(StatusCodes.ERR_TICKET_EXPIRED, "账号已被强制下线，当前票据已失效"));
         }
         if (!PermissionMatrix.isActionAllowed(level, action)) {
             return finish(userId, action, externalNetwork, req.resourceId(),
-                    new BusinessOutcome(StatusCodes.ERR_LEVEL_DENIED, "当前角色无权执行: " + ActionCodes.label(action), null));
+                    fail(StatusCodes.ERR_LEVEL_DENIED, "当前角色无权执行: " + ActionCodes.label(action)));
         }
 
         int bookId = req.resourceId() > 0 ? req.resourceId() : 0;
         Optional<BookEntity> bookOpt = bookId > 0 ? books.findById(bookId) : Optional.empty();
         if (bookId > 0 && bookOpt.isEmpty() && action != ActionCodes.AUDIT_LOG && action != ActionCodes.USER_ADMIN) {
             return finish(userId, action, externalNetwork, bookId,
-                    new BusinessOutcome(StatusCodes.ERR_RESOURCE_NOT_FOUND, "图书不存在: " + bookId, null));
+                    fail(StatusCodes.ERR_RESOURCE_NOT_FOUND, "图书不存在: " + bookId));
         }
-        if (bookOpt.isPresent() && !PermissionMatrix.canAccessSecurityLevel(level, bookOpt.get().securityLevel(), externalNetwork)) {
+        if (bookOpt.isPresent()
+                && !PermissionMatrix.canAccessSecurityLevel(level, bookOpt.get().securityLevel(), externalNetwork)) {
             return finish(userId, action, externalNetwork, bookId,
-                    new BusinessOutcome(StatusCodes.ERR_LEVEL_DENIED, "无权访问该密级图书", null));
+                    fail(StatusCodes.ERR_LEVEL_DENIED, "无权访问该密级图书"));
         }
 
         BusinessOutcome outcome = switch (action) {
@@ -76,42 +91,70 @@ public final class LibraryBusinessService {
             case ActionCodes.SHELF_MANAGE -> shelfManage(bookId, req.resourceHint());
             case ActionCodes.USER_ADMIN -> userAdmin(level, userId, req);
             case ActionCodes.AUDIT_LOG -> auditLog(level);
-            default -> new BusinessOutcome(StatusCodes.ERR_ACTION_INVALID, "未支持的业务动作", null);
+            default -> fail(StatusCodes.ERR_ACTION_INVALID, "不支持的业务动作");
         };
         return finish(userId, action, externalNetwork, bookId > 0 ? bookId : null, outcome);
     }
 
+    private static BusinessOutcome fail(int status, String message) {
+        return new BusinessOutcome(status, message, BusinessResultPayload.empty("error", message));
+    }
+
     private BusinessOutcome borrowApply(String userId, BookEntity book) {
         if (!book.onShelf() || book.availableCount() <= 0) {
-            return new BusinessOutcome(StatusCodes.ERR_RESOURCE_NOT_FOUND, "图书不可借", null);
+            return fail(StatusCodes.ERR_RESOURCE_NOT_FOUND, "图书当前不可借");
         }
         if (borrows.findActiveBorrow(userId, book.bookId()).isPresent()) {
-            return new BusinessOutcome(StatusCodes.ERR_BAD_REQUEST, "已有进行中的借阅/申请", null);
+            return fail(StatusCodes.ERR_BAD_REQUEST, "已有进行中的借阅或申请");
         }
         long orderId = borrows.createPending(userId, book.bookId());
         if (orderId < 0) {
-            return new BusinessOutcome(StatusCodes.ERR_INTERNAL, "创建借阅单失败", null);
+            return fail(StatusCodes.ERR_INTERNAL, "创建借阅单失败");
         }
-        return new BusinessOutcome(StatusCodes.SUCCESS, "借阅申请已提交，待馆员审核", "orderId=" + orderId);
+        return new BusinessOutcome(
+                StatusCodes.SUCCESS,
+                "借阅申请已提交，等待馆员审核",
+                BusinessResultPayload.attributes("borrow", "借阅申请", Map.of(
+                        "orderId", Long.toString(orderId),
+                        "bookId", Integer.toString(book.bookId()),
+                        "title", book.title(),
+                        "state", "PENDING"
+                ))
+        );
     }
 
     private BusinessOutcome reserve(String userId, BookEntity book) {
         long id = reservations.create(userId, book.bookId());
-        return new BusinessOutcome(StatusCodes.SUCCESS, "预约成功", "reservationId=" + id);
+        return new BusinessOutcome(
+                StatusCodes.SUCCESS,
+                "预约成功",
+                BusinessResultPayload.attributes("reservation", "预约图书", Map.of(
+                        "reservationId", Long.toString(id),
+                        "bookId", Integer.toString(book.bookId()),
+                        "title", book.title()
+                ))
+        );
     }
 
     private BusinessOutcome renew(String userId, int bookId) {
         if (borrows.renew(userId, bookId, 7)) {
-            return new BusinessOutcome(StatusCodes.SUCCESS, "续借成功，延长 7 天", null);
+            return new BusinessOutcome(
+                    StatusCodes.SUCCESS,
+                    "续借成功，延长 7 天",
+                    BusinessResultPayload.attributes("renew", "续借", Map.of(
+                            "bookId", Integer.toString(bookId),
+                            "extendDays", "7"
+                    ))
+            );
         }
-        return new BusinessOutcome(StatusCodes.ERR_BAD_REQUEST, "无在借记录可续借", null);
+        return fail(StatusCodes.ERR_BAD_REQUEST, "没有可续借的在借记录");
     }
 
     private BusinessOutcome returnAudit(int userLevel, String librarianId, int bookId) {
         if (userLevel < 2) {
-            return new BusinessOutcome(StatusCodes.ERR_LEVEL_DENIED, "需馆员权限", null);
+            return fail(StatusCodes.ERR_LEVEL_DENIED, "需要馆员权限");
         }
-        StringBuilder sb = new StringBuilder();
+        List<String> lines = new ArrayList<>();
         List<BorrowOrderEntity> pending = borrows.listPending();
         for (BorrowOrderEntity o : pending) {
             if (bookId > 0 && o.bookId() != bookId) {
@@ -119,57 +162,93 @@ public final class LibraryBusinessService {
             }
             if (borrows.approve(o.orderId(), librarianId, 14)) {
                 books.updateShelf(o.bookId(), 1, -1);
-                sb.append("已批准 #").append(o.orderId()).append(" ");
+                lines.add("已批准 #" + o.orderId() + " user=" + o.userId() + " book=" + o.bookId());
             }
         }
         if (bookId > 0 && borrows.markReturnedForBook(bookId)) {
-            sb.append("已登记归还 book=").append(bookId);
+            books.updateShelf(bookId, 1, 1);
+            lines.add("已登记归还 book=" + bookId);
         }
-        if (sb.length() == 0) {
-            sb.append("待审核: ").append(pending.stream()
-                    .map(o -> "#" + o.orderId() + " user=" + o.userId() + " book=" + o.bookId())
-                    .collect(Collectors.joining("; ")));
+        if (lines.isEmpty()) {
+            for (BorrowOrderEntity o : pending) {
+                lines.add("待审核 #" + o.orderId() + " user=" + o.userId() + " book=" + o.bookId());
+            }
         }
-        return new BusinessOutcome(StatusCodes.SUCCESS, "借还审核处理完成", sb.toString());
+        return new BusinessOutcome(
+                StatusCodes.SUCCESS,
+                "借还审核处理完成",
+                BusinessResultPayload.lines("returnAudit", "借还审核", lines)
+        );
     }
 
     private BusinessOutcome shelfManage(int bookId, String hint) {
         if (bookId <= 0) {
-            return new BusinessOutcome(StatusCodes.ERR_BAD_REQUEST, "请指定 bookId", null);
+            return fail(StatusCodes.ERR_BAD_REQUEST, "请指定 bookId");
         }
         boolean off = hint != null && hint.contains("off");
         books.updateShelf(bookId, off ? 0 : 1, 0);
-        return new BusinessOutcome(StatusCodes.SUCCESS, off ? "已下架" : "已上架", "bookId=" + bookId);
+        return new BusinessOutcome(
+                StatusCodes.SUCCESS,
+                off ? "已下架" : "已上架",
+                BusinessResultPayload.attributes("shelf", "上下架管理", Map.of(
+                        "bookId", Integer.toString(bookId),
+                        "onShelf", Boolean.toString(!off)
+                ))
+        );
     }
 
     private BusinessOutcome userAdmin(int userLevel, String adminId, BusinessRequest req) {
         if (userLevel < 3) {
-            return new BusinessOutcome(StatusCodes.ERR_LEVEL_DENIED, "需管理员权限", null);
+            return fail(StatusCodes.ERR_LEVEL_DENIED, "需要管理员权限");
         }
         String hint = req.resourceHint() == null ? "" : req.resourceHint();
         if (hint.startsWith("freeze:")) {
             String target = hint.substring(7);
             userAdmin.setAccountStatus(target, 0);
-            userAdmin.revokeTickets(target, adminId, "管理员冻结");
-            return new BusinessOutcome(StatusCodes.SUCCESS, "已冻结并强制下线: " + target, null);
+            userAdmin.revokeTickets(target, adminId, "管理员冻结账号");
+            return new BusinessOutcome(
+                    StatusCodes.SUCCESS,
+                    "已冻结并强制下线: " + target,
+                    BusinessResultPayload.attributes("userAdmin", "冻结账号", Map.of(
+                            "targetUser", target,
+                            "enabled", "false",
+                            "ticketsRevoked", "true"
+                    ))
+            );
         }
         if (hint.startsWith("unfreeze:")) {
             String target = hint.substring(9);
             userAdmin.setAccountStatus(target, 1);
-            return new BusinessOutcome(StatusCodes.SUCCESS, "已解冻: " + target, null);
+            userAdmin.clearTicketRevocation(target);
+            return new BusinessOutcome(
+                    StatusCodes.SUCCESS,
+                    "已解冻并清除票据吊销记录: " + target,
+                    BusinessResultPayload.attributes("userAdmin", "解冻账号", Map.of(
+                            "targetUser", target,
+                            "enabled", "true",
+                            "ticketsRevoked", "false"
+                    ))
+            );
         }
         List<String> users = userAdmin.listUsers();
-        return new BusinessOutcome(StatusCodes.SUCCESS, "用户列表", String.join("\n", users));
+        return new BusinessOutcome(
+                StatusCodes.SUCCESS,
+                "用户列表",
+                BusinessResultPayload.lines("userList", "用户列表", users)
+        );
     }
 
     private BusinessOutcome auditLog(int userLevel) {
         List<String> lines = audit.recent(userLevel >= 3 ? 50 : 20);
-        return new BusinessOutcome(StatusCodes.SUCCESS, "安全审计日志", String.join("\n", lines));
+        return new BusinessOutcome(
+                StatusCodes.SUCCESS,
+                "安全审计日志",
+                BusinessResultPayload.lines("auditLog", "安全审计日志", lines)
+        );
     }
 
     private BusinessOutcome finish(String userId, int action, boolean external, Integer resId, BusinessOutcome o) {
-        audit.append(userId, action, o.status(), external ? "EXTERNAL" : "INTERNAL", resId,
-                o.message() + (o.data() != null ? " | " + o.data() : ""));
+        audit.append(userId, action, o.status(), external ? "EXTERNAL" : "INTERNAL", resId, o.auditText());
         return o;
     }
 

@@ -1,6 +1,5 @@
 package com.netclass.library.kdc.config;
 
-import com.netclass.library.common.crypto.CryptoMode;
 import com.netclass.library.common.crypto.SessionCrypto;
 import com.netclass.library.common.net.ExternalRateLimiter;
 import com.netclass.library.common.packet.HeaderMac;
@@ -17,7 +16,6 @@ public final class KdcSettings {
     private final byte[] protocolKey;
     private final byte[] tgsMasterKeyMaterial;
     private final byte[] libraryMasterKeyMaterial;
-    private final CryptoMode cryptoMode;
     private final String jdbcUrl;
     private final String jdbcUser;
     private final String jdbcPassword;
@@ -30,7 +28,6 @@ public final class KdcSettings {
             byte[] protocolKey,
             byte[] tgsMasterKeyMaterial,
             byte[] libraryMasterKeyMaterial,
-            CryptoMode cryptoMode,
             String jdbcUrl,
             String jdbcUser,
             String jdbcPassword,
@@ -42,7 +39,6 @@ public final class KdcSettings {
         this.protocolKey = protocolKey;
         this.tgsMasterKeyMaterial = tgsMasterKeyMaterial;
         this.libraryMasterKeyMaterial = libraryMasterKeyMaterial;
-        this.cryptoMode = cryptoMode;
         this.jdbcUrl = jdbcUrl;
         this.jdbcUser = jdbcUser;
         this.jdbcPassword = jdbcPassword;
@@ -54,7 +50,6 @@ public final class KdcSettings {
         String bindHost = p.getProperty("kdc.bind.host", "0.0.0.0");
         int bindPort = Integer.parseInt(p.getProperty("kdc.bind.port", "8888"));
         int frameMax = Integer.parseInt(p.getProperty("frame.max.bytes", "1048576"));
-        CryptoMode cryptoMode = CryptoMode.parse(p.getProperty("crypto.mode", "aes"));
         String keyHex = p.getProperty(
                 "protocol.key.hex",
                 "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90");
@@ -73,7 +68,6 @@ public final class KdcSettings {
                 HeaderMac.parseProtocolKeyHex(keyHex),
                 HeaderMac.parseProtocolKeyHex(tgsHex),
                 HeaderMac.parseProtocolKeyHex(libHex),
-                cryptoMode,
                 p.getProperty("jdbc.url", "").trim(),
                 p.getProperty("jdbc.user", "root"),
                 p.getProperty("jdbc.password", ""),
@@ -113,15 +107,11 @@ public final class KdcSettings {
     }
 
     public byte[] tgsMasterKey() {
-        return SessionCrypto.masterKeyForMode(tgsMasterKeyMaterial, cryptoMode);
+        return SessionCrypto.masterKey(tgsMasterKeyMaterial);
     }
 
     public byte[] libraryMasterKey() {
-        return SessionCrypto.masterKeyForMode(libraryMasterKeyMaterial, cryptoMode);
-    }
-
-    public CryptoMode cryptoMode() {
-        return cryptoMode;
+        return SessionCrypto.masterKey(libraryMasterKeyMaterial);
     }
 
     public String jdbcUrl() {

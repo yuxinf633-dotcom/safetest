@@ -1,6 +1,5 @@
 package com.netclass.library.server.config;
 
-import com.netclass.library.common.crypto.CryptoMode;
 import com.netclass.library.common.crypto.SessionCrypto;
 import com.netclass.library.common.net.ExternalRateLimiter;
 import com.netclass.library.common.net.NetworkChaos;
@@ -17,7 +16,6 @@ public final class LibrarySettings {
     private final int frameMaxBytes;
     private final byte[] protocolKey;
     private final byte[] libraryMasterKeyMaterial;
-    private final CryptoMode cryptoMode;
     private final String jdbcUrl;
     private final String jdbcUser;
     private final String jdbcPassword;
@@ -30,7 +28,6 @@ public final class LibrarySettings {
             int frameMaxBytes,
             byte[] protocolKey,
             byte[] libraryMasterKeyMaterial,
-            CryptoMode cryptoMode,
             String jdbcUrl,
             String jdbcUser,
             String jdbcPassword,
@@ -42,7 +39,6 @@ public final class LibrarySettings {
         this.frameMaxBytes = frameMaxBytes;
         this.protocolKey = protocolKey;
         this.libraryMasterKeyMaterial = libraryMasterKeyMaterial;
-        this.cryptoMode = cryptoMode;
         this.jdbcUrl = jdbcUrl;
         this.jdbcUser = jdbcUser;
         this.jdbcPassword = jdbcPassword;
@@ -62,7 +58,6 @@ public final class LibrarySettings {
                 p.load(in);
             }
         }
-        CryptoMode cryptoMode = CryptoMode.parse(p.getProperty("crypto.mode", "aes"));
         int extMax = Integer.parseInt(p.getProperty("external.rate.max", "30"));
         long extWindowMs = Long.parseLong(p.getProperty("external.rate.window.ms", "60000"));
         double dropProb = Double.parseDouble(p.getProperty("network.drop.probability", "0"));
@@ -77,7 +72,6 @@ public final class LibrarySettings {
                 HeaderMac.parseProtocolKeyHex(p.getProperty(
                         "library.master.key.hex",
                         "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90")),
-                cryptoMode,
                 p.getProperty("jdbc.url", "").trim(),
                 p.getProperty("jdbc.user", "root"),
                 p.getProperty("jdbc.password", ""),
@@ -103,11 +97,7 @@ public final class LibrarySettings {
     }
 
     public byte[] libraryMasterKey() {
-        return SessionCrypto.masterKeyForMode(libraryMasterKeyMaterial, cryptoMode);
-    }
-
-    public CryptoMode cryptoMode() {
-        return cryptoMode;
+        return SessionCrypto.masterKey(libraryMasterKeyMaterial);
     }
 
     public String jdbcUrl() {

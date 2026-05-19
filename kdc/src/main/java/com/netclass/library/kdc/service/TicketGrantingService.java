@@ -4,9 +4,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.netclass.library.common.ProtocolConstants;
 import com.netclass.library.common.StatusCodes;
-import com.netclass.library.common.crypto.CryptoMode;
 import com.netclass.library.common.crypto.SessionCrypto;
 import com.netclass.library.common.dto.ErrorPayload;
+import com.netclass.library.common.dto.ServiceTicketPayload;
+import com.netclass.library.common.dto.TgsEncPartPayload;
+import com.netclass.library.common.dto.TgsResponsePayload;
 import com.netclass.library.common.log.DistributedLogger;
 import com.netclass.library.kdc.config.KdcSettings;
 import com.netclass.library.kdc.directory.KdcDirectory;
@@ -55,10 +57,9 @@ public final class TicketGrantingService {
             return err(StatusCodes.ERR_AUTH_FAILED, "ERR_TGT_INVALID", "ticketTgt base64");
         }
 
-        CryptoMode mode = settings.cryptoMode();
         byte[] tgtPlain;
         try {
-            tgtPlain = SessionCrypto.decryptTicket(tgtBytes, settings.tgsMasterKey(), mode);
+            tgtPlain = SessionCrypto.decryptTicket(tgtBytes, settings.tgsMasterKey());
         } catch (GeneralSecurityException e) {
             return err(StatusCodes.ERR_AUTH_FAILED, "ERR_TGT_INVALID", "TGT decrypt");
         }
@@ -80,6 +81,9 @@ public final class TicketGrantingService {
         if (now > issuedAt + lifetimeSec * 1000L) {
             return err(StatusCodes.ERR_TICKET_EXPIRED, "ERR_TGT_EXPIRED", "TGT lifetime");
         }
+        if (directory.isTicketRevoked(clientId, issuedAt)) {
+            return err(StatusCodes.ERR_TICKET_EXPIRED, "ERR_TGT_REVOKED", "TGT has been revoked");
+        }
 
         if (externalNetwork && !settings.externalRateLimiter().tryAcquire(clientId)) {
             return err(ErrorPayload.freqLimit());
@@ -91,7 +95,7 @@ public final class TicketGrantingService {
         } catch (Exception e) {
             return err(StatusCodes.ERR_AUTH_FAILED, "ERR_TGT_INVALID", "kcTgs in TGT");
         }
-        if (!SessionCrypto.isValidSessionKey(kcTgs, mode)) {
+        if (!SessionCrypto.isValidSessionKey(kcTgs)) {
             return err(StatusCodes.ERR_AUTH_FAILED, "ERR_TGT_INVALID", "kcTgs key length invalid");
         }
 
@@ -100,9 +104,6 @@ public final class TicketGrantingService {
             return err(StatusCodes.ERR_AUTH_FAILED, "ERR_TGS_AUTH_FAILED", authErr);
         }
 
-        if (directory.isRevoked(clientId)) {
-            return err(StatusCodes.ERR_TICKET_EXPIRED, "ERR_TICKET_REVOKED", "account tickets revoked");
-        }
         var userOpt = directory.findUser(clientId);
         if (userOpt.isEmpty()) {
             return err(StatusCodes.ERR_USER_NOT_FOUND, "ERR_USER_NOT_FOUND", clientId);
@@ -110,42 +111,40 @@ public final class TicketGrantingService {
         KdcUserRecord user = userOpt.get();
 
         try {
-            byte[] kcV = SessionCrypto.randomSessionKey(mode);
+            byte[] kcV = SessionCrypto.randomSessionKey();
             long stIssued = System.currentTimeMillis();
             long stLifetime = Math.min(lifetimeSec, ST_LIFETIME_SEC);
 
-            JsonObject stInner = new JsonObject();
-            stInner.addProperty("clientId", user.userId());
-            stInner.addProperty("serviceId", LIBRARY_SERVICE);
-            stInner.addProperty("userLevel", user.userLevel());
-            stInner.addProperty("issuedAt", stIssued);
-            stInner.addProperty("kcV", Base64.getEncoder().encodeToString(kcV));
-            stInner.addProperty("lifetimeSec", stLifetime);
+            String kcVBase64 = Base64.getEncoder().encodeToString(kcV);
+            ServiceTicketPayload stInner = new ServiceTicketPayload(
+                    user.userId(),
+                    LIBRARY_SERVICE,
+                    user.userLevel(),
+                    stIssued,
+                    kcVBase64,
+                    stLifetime
+            );
 
             byte[] stCipher = SessionCrypto.encryptTicket(
-                    stInner.toString().getBytes(StandardCharsets.UTF_8),
-                    settings.libraryMasterKey(),
-                    mode
+                    stInner.toJsonBytes(),
+                    settings.libraryMasterKey()
             );
 
-            JsonObject encInner = new JsonObject();
-            encInner.addProperty("kcV", Base64.getEncoder().encodeToString(kcV));
-            encInner.addProperty("serviceName", LIBRARY_SERVICE);
-            encInner.addProperty("lifetimeSec", stLifetime);
+            TgsEncPartPayload encInner = new TgsEncPartPayload(kcVBase64, LIBRARY_SERVICE, stLifetime);
 
             byte[] encPartCipher = SessionCrypto.seal(
-                    encInner.toString().getBytes(StandardCharsets.UTF_8),
-                    kcTgs,
-                    mode
+                    encInner.toJsonBytes(),
+                    kcTgs
             );
 
-            JsonObject rep = new JsonObject();
-            rep.addProperty("ticketSt", Base64.getEncoder().encodeToString(stCipher));
-            rep.addProperty("encPart", Base64.getEncoder().encodeToString(encPartCipher));
+            TgsResponsePayload rep = new TgsResponsePayload(
+                    Base64.getEncoder().encodeToString(stCipher),
+                    Base64.getEncoder().encodeToString(encPartCipher)
+            );
 
             DistributedLogger.logEvent("KDC-TGS", "EXEC", StatusCodes.SUCCESS, 0,
                     ProtocolConstants.MSG_TGS_REP, clientId, "ST issued");
-            return new KdcServiceResult(rep.toString().getBytes(StandardCharsets.UTF_8), ProtocolConstants.MSG_TGS_REP);
+            return new KdcServiceResult(rep.toJson().getBytes(StandardCharsets.UTF_8), ProtocolConstants.MSG_TGS_REP);
         } catch (Exception e) {
             return err(StatusCodes.ERR_INTERNAL, "ERR_TGS_INTERNAL", e.getMessage());
         }
@@ -161,7 +160,7 @@ public final class TicketGrantingService {
         }
         try {
             byte[] authCipher = Base64.getDecoder().decode(authB64);
-            byte[] plain = SessionCrypto.unseal(authCipher, kcTgs, settings.cryptoMode());
+            byte[] plain = SessionCrypto.unseal(authCipher, kcTgs);
             JsonObject auth = JsonParser.parseString(new String(plain, StandardCharsets.UTF_8)).getAsJsonObject();
             if (!auth.has("clientId") || !auth.has("timestamp")) {
                 return "authenticator JSON missing clientId/timestamp";

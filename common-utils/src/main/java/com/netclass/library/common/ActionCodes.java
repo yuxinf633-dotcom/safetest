@@ -1,7 +1,7 @@
 package com.netclass.library.common;
 
 /**
- * AP 业务动作码（课设扩展）。
+ * AP business action codes used by the library service.
  */
 public final class ActionCodes {
 
@@ -21,12 +21,12 @@ public final class ActionCodes {
     public static String label(int action) {
         return switch (action) {
             case QUERY -> "查询图书";
-            case DOWNLOAD -> "电子资源";
+            case DOWNLOAD -> "电子资源下载";
             case BORROW_APPLY -> "借阅申请";
             case RESERVE -> "预约图书";
             case RENEW -> "续借";
             case RETURN_AUDIT -> "借还审核";
-            case SHELF_MANAGE -> "上下架";
+            case SHELF_MANAGE -> "上下架管理";
             case USER_ADMIN -> "用户管理";
             case AUDIT_LOG -> "安全日志";
             default -> "action=" + action;

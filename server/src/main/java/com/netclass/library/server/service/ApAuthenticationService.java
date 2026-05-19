@@ -63,7 +63,7 @@ public final class ApAuthenticationService {
                 throw new ApSecurityException(StatusCodes.ERR_TICKET_EXPIRED, "ST expired");
             }
             byte[] kcV = Base64.getDecoder().decode(st.get("kcV").getAsString());
-            if (!SessionCrypto.isValidSessionKey(kcV, settings.cryptoMode())) {
+            if (!SessionCrypto.isValidSessionKey(kcV)) {
                 throw new ApSecurityException(StatusCodes.ERR_AUTH_FAILED, "kcV key length invalid");
             }
             return new DecryptedTicket(
@@ -127,7 +127,7 @@ public final class ApAuthenticationService {
     private JsonObject decryptTicketJson(String base64, byte[] masterKey, String label) throws ApSecurityException {
         try {
             byte[] cipher = Base64.getDecoder().decode(base64);
-            byte[] plain = SessionCrypto.decryptTicket(cipher, masterKey, settings.cryptoMode());
+            byte[] plain = SessionCrypto.decryptTicket(cipher, masterKey);
             return JsonParser.parseString(new String(plain, StandardCharsets.UTF_8)).getAsJsonObject();
         } catch (GeneralSecurityException e) {
             throw new ApSecurityException(StatusCodes.ERR_AUTH_FAILED, label + " decrypt failed");
@@ -139,7 +139,7 @@ public final class ApAuthenticationService {
     private JsonObject decryptSessionJson(String base64, byte[] key, String label) throws ApSecurityException {
         try {
             byte[] cipher = Base64.getDecoder().decode(base64);
-            byte[] plain = SessionCrypto.unseal(cipher, key, settings.cryptoMode());
+            byte[] plain = SessionCrypto.unseal(cipher, key);
             return JsonParser.parseString(new String(plain, StandardCharsets.UTF_8)).getAsJsonObject();
         } catch (SecurityException e) {
             throw new ApSecurityException(StatusCodes.ERR_MAC_INVALID, label + " MAC failed");

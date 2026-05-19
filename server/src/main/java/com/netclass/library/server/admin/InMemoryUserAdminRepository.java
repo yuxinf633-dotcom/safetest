@@ -1,5 +1,7 @@
 package com.netclass.library.server.admin;
 
+import com.netclass.library.server.security.InMemoryRevocationRepository;
+
 import java.util.List;
 
 final class InMemoryUserAdminRepository implements UserAdminRepository {
@@ -25,6 +27,19 @@ final class InMemoryUserAdminRepository implements UserAdminRepository {
 
     @Override
     public boolean revokeTickets(String userId, String adminId, String reason) {
-        return userId != null;
+        if (userId == null || userId.isBlank()) {
+            return false;
+        }
+        InMemoryRevocationRepository.instance().revoke(userId);
+        return true;
+    }
+
+    @Override
+    public boolean clearTicketRevocation(String userId) {
+        if (userId == null) {
+            return false;
+        }
+        InMemoryRevocationRepository.instance().clear(userId);
+        return true;
     }
 }

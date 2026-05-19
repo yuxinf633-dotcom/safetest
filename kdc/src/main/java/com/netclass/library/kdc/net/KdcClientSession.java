@@ -67,7 +67,7 @@ public final class KdcClientSession implements Runnable {
                     ProtocolConstants.HEADER_LENGTH + outcome.payload().length,
                     outcome.msgType(),
                     PacketCodec.flags(extNet),
-                    PacketCodec.algoFor(settings.cryptoMode()),
+                    PacketCodec.algoDefault(),
                     seq,
                     outcome.payload(),
                     settings.protocolKey()

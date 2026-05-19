@@ -1,10 +1,15 @@
 package com.netclass.library.server.service;
 
-import com.google.gson.JsonObject;
 import com.netclass.library.common.ActionCodes;
 import com.netclass.library.common.StatusCodes;
 import com.netclass.library.common.crypto.SessionCrypto;
+import com.netclass.library.common.dto.ApResponsePayload;
+import com.netclass.library.common.dto.ApWireResponse;
+import com.netclass.library.common.dto.BusinessResultPayload;
+import com.netclass.library.common.dto.DecryptedTicket;
 import com.netclass.library.common.dto.ErrorPayload;
+import com.netclass.library.server.book.BookEntity;
+import com.netclass.library.server.audit.AuditRepository;
 import com.netclass.library.server.authz.AuthorizationResult;
 import com.netclass.library.server.authz.AuthorizationService;
 import com.netclass.library.server.business.LibraryBusinessService;
@@ -12,11 +17,14 @@ import com.netclass.library.server.config.LibrarySettings;
 import com.netclass.library.server.resource.ResourceEntity;
 import com.netclass.library.server.resource.ResourceFileLoader;
 import com.netclass.library.server.resource.ResourceRepository;
+import com.netclass.library.server.security.RevocationRepository;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 
 /**
- * AP 业务层：资源查询/下载 + 借还预约管理（action 1–9）。
+ * AP business layer: resource query/download plus library workflows.
  */
 public final class LibraryApService {
 
@@ -24,39 +32,74 @@ public final class LibraryApService {
     private final ResourceRepository resourceRepository;
     private final AuthorizationService authorizationService = new AuthorizationService();
     private final LibraryBusinessService businessService;
+    private final RevocationRepository revocations;
+    private final AuditRepository audit;
 
     public LibraryApService(LibrarySettings settings, ResourceRepository resourceRepository) {
         this.settings = settings;
         this.resourceRepository = resourceRepository;
         this.businessService = new LibraryBusinessService(settings);
+        this.revocations = RevocationRepository.create(settings);
+        this.audit = AuditRepository.create(settings);
     }
 
     public String handle(ApAuthenticationService.ApAuthContext ctx, boolean externalNetwork) {
         var ticket = ctx.ticket();
         var request = ctx.businessRequest();
         int action = request.action();
+        if (revocations.isTicketRevoked(ticket.clientId(), ticket.issuedAt())) {
+            return finishAndBuild(
+                    StatusCodes.ERR_TICKET_EXPIRED,
+                    "Account was forced offline; ticket revoked",
+                    null,
+                    ticket,
+                    externalNetwork,
+                    action,
+                    request.resourceId(),
+                    null
+            );
+        }
 
         if (action >= ActionCodes.BORROW_APPLY) {
             LibraryBusinessService.BusinessOutcome outcome =
                     businessService.dispatch(ticket, request, externalNetwork);
-            return buildApJson(outcome.status(), outcome.message(), null, ticket, externalNetwork, action, outcome.data());
+            return buildApJson(outcome.status(), outcome.message(), null, ticket, externalNetwork, action,
+                    null, outcome.result());
         }
 
         ResourceEntity resource = resolveResource(request);
         AuthorizationResult authz = authorizationService.authorizeAccess(
                 ticket.userLevel(), request.action(), externalNetwork, resource);
         if (!authz.allowed()) {
-            return buildApJson(authz.status(), authz.message(), resource, ticket, externalNetwork, action, null);
+            return finishAndBuild(authz.status(), authz.message(), resource, ticket, externalNetwork,
+                    action, request.resourceId(), null);
         }
-        String extra = null;
+
+        BusinessResultPayload businessResult = null;
         if (action == ActionCodes.QUERY && request.resourceHint() != null) {
-            extra = businessService.searchBooks(request.resourceHint(), request.levelFilter()).stream()
-                    .map(b -> b.bookId() + " " + b.title() + " (L" + b.securityLevel() + ")")
-                    .reduce((a, b) -> a + "\n" + b)
-                    .orElse(null);
+            List<String> matches = businessService.searchBooks(request.resourceHint(), request.levelFilter()).stream()
+                    .map(this::formatBookLine)
+                    .toList();
+            businessResult = BusinessResultPayload.lines("bookSearch", "图书检索结果", matches);
         }
-        return buildApJson(StatusCodes.SUCCESS, "Library Server AP_REQ accepted",
-                resource, ticket, externalNetwork, action, extra);
+        return finishAndBuild(StatusCodes.SUCCESS, "Library Server AP_REQ accepted",
+                resource, ticket, externalNetwork, action, request.resourceId(), businessResult);
+    }
+
+    private String finishAndBuild(
+            int status,
+            String message,
+            ResourceEntity resource,
+            DecryptedTicket ticket,
+            boolean externalNetwork,
+            int action,
+            Integer requestResourceId,
+            BusinessResultPayload businessResult
+    ) {
+        Integer auditedResourceId = resource == null ? requestResourceId : resource.resourceId();
+        audit.append(ticket.clientId(), action, status, externalNetwork ? "EXTERNAL" : "INTERNAL",
+                auditedResourceId, message + (businessResult == null ? "" : " | " + businessResult));
+        return buildApJson(status, message, resource, ticket, externalNetwork, action, null, businessResult);
     }
 
     private ResourceEntity resolveResource(com.netclass.library.common.dto.BusinessRequest request) {
@@ -70,82 +113,96 @@ public final class LibraryApService {
             int status,
             String message,
             ResourceEntity resource,
-            com.netclass.library.common.dto.DecryptedTicket ticket,
+            DecryptedTicket ticket,
             boolean externalNetwork,
             int requestedAction,
-            String businessData
+            String businessData,
+            BusinessResultPayload businessResult
     ) {
-        String dataField = "null";
-        String downloadField = "null";
+        String data = null;
+        String downloadBase64 = null;
         if (resource != null && status == StatusCodes.SUCCESS) {
             if (requestedAction == ActionCodes.DOWNLOAD) {
                 try {
-                    downloadField = "\"" + escape(ResourceFileLoader.loadAsDownloadBase64(resource.storagePath())) + "\"";
-                    dataField = "\"(download, see downloadBase64)\"";
+                    downloadBase64 = ResourceFileLoader.loadAsDownloadBase64(resource.storagePath());
+                    data = "(download, see downloadBase64)";
                 } catch (Exception e) {
-                    dataField = "\"下载失败: " + escape(e.getMessage()) + "\"";
+                    data = "Download failed: " + e.getMessage();
                 }
             } else {
-                dataField = "\"" + escape(resource.data()) + "\"";
+                data = resource.data();
             }
-        } else if (businessData != null && status == StatusCodes.SUCCESS) {
-            dataField = "\"" + escape(businessData) + "\"";
-        } else if (businessData != null && status != StatusCodes.SUCCESS) {
-            dataField = "\"" + escape(businessData) + "\"";
+            if (businessResult == null) {
+                businessResult = BusinessResultPayload.attributes("resource", "资源详情", Map.of(
+                        "resourceId", Integer.toString(resource.resourceId()),
+                        "resourceName", resource.resourceName(),
+                        "requiredLevel", Integer.toString(resource.requiredLevel())
+                ));
+            }
+        } else if (businessData != null) {
+            data = businessData;
         }
-        String resourcePart = resource == null
-                ? "\"resourceId\":null,\"resourceName\":null,\"requiredLevel\":null"
-                : "\"resourceId\":" + resource.resourceId()
-                + ",\"resourceName\":\"" + escape(resource.resourceName()) + "\""
-                + ",\"requiredLevel\":" + resource.requiredLevel();
-        String bizPart = businessData == null ? "\"businessData\":null"
-                : "\"businessData\":\"" + escape(businessData) + "\"";
-        String inner = "{\"status\":" + status
-                + ",\"message\":\"" + escape(message) + "\""
-                + ",\"clientId\":\"" + escape(ticket.clientId()) + "\""
-                + ",\"userLevel\":" + ticket.userLevel()
-                + ",\"network\":\"" + (externalNetwork ? "EXTERNAL" : "INTERNAL") + "\""
-                + ",\"action\":" + requestedAction
-                + "," + resourcePart
-                + ",\"data\":" + dataField
-                + ",\"downloadBase64\":" + downloadField
-                + "," + bizPart
-                + "}";
-        try {
-            String encResponse = SessionCrypto.sealToBase64(
-                    inner.getBytes(StandardCharsets.UTF_8),
-                    ticket.sessionKey(),
-                    settings.cryptoMode()
-            );
-            return "{\"encResponse\":\"" + encResponse + "\",\"plainResponse\":\"" + escape(inner) + "\"}";
-        } catch (Exception e) {
-            return "{\"encResponse\":null,\"plainResponse\":\"" + escape(inner) + "\"}";
-        }
+
+        ApResponsePayload payload = new ApResponsePayload(
+                status,
+                message,
+                ticket.clientId(),
+                ticket.userLevel(),
+                externalNetwork ? "EXTERNAL" : "INTERNAL",
+                requestedAction,
+                resource == null ? null : resource.resourceId(),
+                resource == null ? null : resource.resourceName(),
+                resource == null ? null : resource.requiredLevel(),
+                data,
+                downloadBase64,
+                businessData,
+                businessResult
+        );
+        return wrapPayload(payload, ticket);
     }
 
-    public String buildErrorJson(int status, String message, com.netclass.library.common.dto.DecryptedTicket ticket) {
-        String inner = "{\"status\":" + status
-                + ",\"message\":\"" + escape(message) + "\""
-                + ",\"resourceId\":null,\"resourceName\":null,\"requiredLevel\":null,\"data\":null}";
-        if (ticket != null && ticket.sessionKey() != null) {
-            try {
-                String enc = SessionCrypto.sealToBase64(inner.getBytes(StandardCharsets.UTF_8),
-                        ticket.sessionKey(), settings.cryptoMode());
-                return "{\"encResponse\":\"" + enc + "\",\"plainResponse\":\"" + escape(inner) + "\"}";
-            } catch (Exception ignored) {
-            }
-        }
-        return "{\"encResponse\":null,\"plainResponse\":\"" + escape(inner) + "\"}";
+    public String buildErrorJson(int status, String message, DecryptedTicket ticket) {
+        ApResponsePayload payload = new ApResponsePayload(
+                status,
+                message,
+                ticket == null ? null : ticket.clientId(),
+                ticket == null ? 0 : ticket.userLevel(),
+                null,
+                0,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+        return wrapPayload(payload, ticket);
+    }
+
+    private String formatBookLine(BookEntity book) {
+        return book.bookId() + " | " + book.title() + " | " + book.author()
+                + " | L" + book.securityLevel()
+                + " | 可借 " + book.availableCount() + "/" + book.totalCount()
+                + " | " + (book.onShelf() ? "在架" : "下架");
     }
 
     public static String buildWireError(int status, String code, String message) {
         return ErrorPayload.of(status, code, message).toJson();
     }
 
-    private static String escape(String value) {
-        if (value == null) {
-            return "";
+    private String wrapPayload(ApResponsePayload payload, DecryptedTicket ticket) {
+        String plain = payload.toJson();
+        if (ticket != null && ticket.sessionKey() != null) {
+            try {
+                String encrypted = SessionCrypto.sealToBase64(
+                        plain.getBytes(StandardCharsets.UTF_8),
+                        ticket.sessionKey()
+                );
+                return new ApWireResponse(encrypted, plain).toJson();
+            } catch (Exception ignored) {
+            }
         }
-        return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "");
+        return new ApWireResponse(null, plain).toJson();
     }
 }

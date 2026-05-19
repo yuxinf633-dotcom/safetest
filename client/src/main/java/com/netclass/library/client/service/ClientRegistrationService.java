@@ -6,6 +6,7 @@ import com.netclass.library.client.config.ClientSettings;
 import com.netclass.library.client.net.TcpExchange;
 import com.netclass.library.common.ProtocolConstants;
 import com.netclass.library.common.StatusCodes;
+import com.netclass.library.common.dto.RegisterRequestPayload;
 import com.netclass.library.common.packet.HeaderMac;
 import com.netclass.library.common.packet.PacketCodec;
 
@@ -23,13 +24,13 @@ public final class ClientRegistrationService {
     }
 
     public String register(String userId, String passwordPlain, String displayName) throws IOException {
-        JsonObject body = new JsonObject();
-        body.addProperty("userId", userId);
-        body.addProperty("passwordHash", HeaderMac.sha256HexUtf8(passwordPlain));
-        body.addProperty("displayName", displayName == null ? userId : displayName);
-        body.addProperty("userLevel", 1);
-
-        byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+        RegisterRequestPayload body = new RegisterRequestPayload(
+                userId,
+                HeaderMac.sha256HexUtf8(passwordPlain),
+                displayName == null ? userId : displayName,
+                1
+        );
+        byte[] payload = body.toJsonBytes();
         int seq = 1;
         byte[] frame = PacketCodec.buildFrame(
                 ProtocolConstants.HEADER_LENGTH + payload.length,

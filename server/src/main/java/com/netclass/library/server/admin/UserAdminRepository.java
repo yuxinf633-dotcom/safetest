@@ -15,6 +15,8 @@ public interface UserAdminRepository {
 
     boolean revokeTickets(String userId, String adminId, String reason);
 
+    boolean clearTicketRevocation(String userId);
+
     static UserAdminRepository create(LibrarySettings settings) {
         if (settings.jdbcUrl() != null && !settings.jdbcUrl().isBlank()) {
             return new JdbcUserAdminRepository(new JdbcSupport(settings.jdbcUrl(), settings.jdbcUser(), settings.jdbcPassword()));

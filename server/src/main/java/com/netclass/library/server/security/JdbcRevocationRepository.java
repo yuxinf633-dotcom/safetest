@@ -15,15 +15,18 @@ final class JdbcRevocationRepository implements RevocationRepository {
     }
 
     @Override
-    public boolean isRevoked(String userId) {
-        String sql = "SELECT 1 FROM kdc_ticket_revocation WHERE user_id = ? LIMIT 1";
+    public boolean isTicketRevoked(String userId, long ticketIssuedAtMillis) {
+        String sql = "SELECT revoked_at FROM kdc_ticket_revocation WHERE user_id = ? LIMIT 1";
         try (Connection c = jdbc.open(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, userId);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
+                if (!rs.next()) {
+                    return false;
+                }
+                return ticketIssuedAtMillis <= rs.getTimestamp("revoked_at").getTime();
             }
         } catch (Exception e) {
-            System.err.println("[Lib-DB] revocation: " + e.getMessage());
+            System.err.println("[Lib-DB] revocation timestamp: " + e.getMessage());
             return false;
         }
     }

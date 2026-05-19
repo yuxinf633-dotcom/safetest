@@ -74,7 +74,7 @@ public final class LibraryClientSession implements Runnable {
                     ProtocolConstants.HEADER_LENGTH + responsePayload.length,
                     outType,
                     PacketCodec.flags(externalNetwork),
-                    PacketCodec.algoFor(settings.cryptoMode()),
+                    PacketCodec.algoDefault(),
                     seq,
                     responsePayload,
                     settings.protocolKey()

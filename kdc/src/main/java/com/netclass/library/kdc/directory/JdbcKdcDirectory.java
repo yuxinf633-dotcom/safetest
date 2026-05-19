@@ -38,9 +38,6 @@ public final class JdbcKdcDirectory implements KdcDirectory {
                     System.err.println("[KDC-DB] account locked: " + userId);
                     return Optional.empty();
                 }
-                if (isRevoked(userId)) {
-                    return Optional.empty();
-                }
                 return Optional.of(new KdcUserRecord(
                         rs.getString("user_id"),
                         rs.getString("password_hash").trim().toLowerCase(),
@@ -78,6 +75,9 @@ public final class JdbcKdcDirectory implements KdcDirectory {
         String logSql = "INSERT INTO kdc_auth_failure_log (user_id, failure_type, network_type, detail) VALUES (?, ?, ?, ?)";
         String incSql = "UPDATE kdc_user_credentials SET failed_login_count = failed_login_count + 1, last_failed_at = NOW() "
                 + "WHERE user_id = ?";
+        String lockSql = "UPDATE kdc_user_credentials SET account_status = 0 WHERE user_id = ? AND failed_login_count >= ?";
+        String revokeSql = "INSERT INTO kdc_ticket_revocation (user_id, revoked_by, reason) VALUES (?, 'KDC', ?) "
+                + "ON DUPLICATE KEY UPDATE revoked_by=VALUES(revoked_by), reason=VALUES(reason), revoked_at=NOW()";
         try (Connection c = DriverManager.getConnection(jdbcUrl, user, password)) {
             try (PreparedStatement ps = c.prepareStatement(logSql)) {
                 ps.setString(1, userId);
@@ -89,6 +89,17 @@ public final class JdbcKdcDirectory implements KdcDirectory {
             try (PreparedStatement ps = c.prepareStatement(incSql)) {
                 ps.setString(1, userId);
                 ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(lockSql)) {
+                ps.setString(1, userId);
+                ps.setInt(2, MAX_FAILURES);
+                if (ps.executeUpdate() > 0) {
+                    try (PreparedStatement revoke = c.prepareStatement(revokeSql)) {
+                        revoke.setString(1, userId);
+                        revoke.setString(2, "Too many authentication failures");
+                        revoke.executeUpdate();
+                    }
+                }
             }
         } catch (Exception e) {
             System.err.println("[KDC-DB] recordAuthFailure: " + e.getMessage());
@@ -108,13 +119,16 @@ public final class JdbcKdcDirectory implements KdcDirectory {
     }
 
     @Override
-    public boolean isRevoked(String userId) {
-        String sql = "SELECT 1 FROM kdc_ticket_revocation WHERE user_id = ? LIMIT 1";
+    public boolean isTicketRevoked(String userId, long ticketIssuedAtMillis) {
+        String sql = "SELECT revoked_at FROM kdc_ticket_revocation WHERE user_id = ? LIMIT 1";
         try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, userId);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
+                if (!rs.next()) {
+                    return false;
+                }
+                return ticketIssuedAtMillis <= rs.getTimestamp("revoked_at").getTime();
             }
         } catch (Exception e) {
             return false;

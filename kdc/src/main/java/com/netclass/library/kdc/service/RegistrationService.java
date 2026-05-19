@@ -6,6 +6,7 @@ import com.netclass.library.common.ProtocolConstants;
 import com.netclass.library.common.RoleCodes;
 import com.netclass.library.common.StatusCodes;
 import com.netclass.library.common.dto.ErrorPayload;
+import com.netclass.library.common.dto.RegisterResponsePayload;
 import com.netclass.library.kdc.directory.KdcDirectory;
 
 import java.nio.charset.StandardCharsets;
@@ -41,12 +42,13 @@ public final class RegistrationService {
         if (!directory.registerUser(userId, passwordHash, userLevel, displayName)) {
             return err(StatusCodes.ERR_BAD_REQUEST, "ERR_USER_EXISTS", "user already exists");
         }
-        JsonObject ok = new JsonObject();
-        ok.addProperty("status", StatusCodes.SUCCESS);
-        ok.addProperty("message", "注册成功");
-        ok.addProperty("userId", userId);
-        ok.addProperty("roleCode", RoleCodes.READER);
-        return new KdcServiceResult(ok.toString().getBytes(StandardCharsets.UTF_8), ProtocolConstants.MSG_REGISTER_REP);
+        RegisterResponsePayload ok = new RegisterResponsePayload(
+                StatusCodes.SUCCESS,
+                "注册成功",
+                userId,
+                RoleCodes.READER
+        );
+        return new KdcServiceResult(ok.toJson().getBytes(StandardCharsets.UTF_8), ProtocolConstants.MSG_REGISTER_REP);
     }
 
     private static KdcServiceResult err(int status, String code, String message) {
