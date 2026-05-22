@@ -60,7 +60,7 @@ public class ClientUI extends JFrame {
     private final AdminWorkbenchPanel adminWorkbenchPanel;
 
     private enum StaffResultMode {
-        NONE, AUDIT_PANEL, AUDIT_PANEL_DIALOG, SHELF_PANEL_DIALOG
+        NONE, AUDIT_PANEL, AUDIT_PANEL_DIALOG, RESERVATION_PANEL, RESERVATION_PANEL_DIALOG, SHELF_PANEL_DIALOG
     }
 
     private StaffResultMode staffResultMode = StaffResultMode.NONE;
@@ -98,13 +98,28 @@ public class ClientUI extends JFrame {
             }
 
             @Override
-            public void approvePending(int bookId) {
-                runStaffAp(ActionCodes.RETURN_AUDIT, bookId, null, StaffResultMode.AUDIT_PANEL_DIALOG);
+            public void approveOrder(long orderId) {
+                runStaffAp(ActionCodes.RETURN_AUDIT, 0, "approve:" + orderId, StaffResultMode.AUDIT_PANEL_DIALOG);
             }
 
             @Override
-            public void registerReturn(int bookId) {
-                runStaffAp(ActionCodes.RETURN_AUDIT, bookId, "return", StaffResultMode.AUDIT_PANEL_DIALOG);
+            public void rejectOrder(long orderId) {
+                runStaffAp(ActionCodes.RETURN_AUDIT, 0, "reject:" + orderId, StaffResultMode.AUDIT_PANEL_DIALOG);
+            }
+
+            @Override
+            public void registerReturn(long orderId) {
+                runStaffAp(ActionCodes.RETURN_AUDIT, 0, "return:" + orderId, StaffResultMode.AUDIT_PANEL_DIALOG);
+            }
+
+            @Override
+            public void refreshReservations(int bookId) {
+                runStaffAp(ActionCodes.RETURN_AUDIT, bookId, "reservations", StaffResultMode.RESERVATION_PANEL);
+            }
+
+            @Override
+            public void allocateReservation(long reservationId) {
+                runStaffAp(ActionCodes.RETURN_AUDIT, 0, "allocate:" + reservationId, StaffResultMode.RESERVATION_PANEL_DIALOG);
             }
 
             @Override
@@ -441,6 +456,11 @@ public class ClientUI extends JFrame {
             case AUDIT_PANEL -> staffWorkbenchPanel.setAuditResult(text);
             case AUDIT_PANEL_DIALOG -> {
                 staffWorkbenchPanel.setAuditResult(text);
+                showLibraryOpDialog(ActionCodes.RETURN_AUDIT, r);
+            }
+            case RESERVATION_PANEL -> staffWorkbenchPanel.setReservationResult(text);
+            case RESERVATION_PANEL_DIALOG -> {
+                staffWorkbenchPanel.setReservationResult(text);
                 showLibraryOpDialog(ActionCodes.RETURN_AUDIT, r);
             }
             case SHELF_PANEL_DIALOG -> {

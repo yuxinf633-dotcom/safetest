@@ -95,6 +95,11 @@ final class InMemoryBorrowRepository implements BorrowRepository {
     }
 
     @Override
+    public Optional<BorrowOrderEntity> findById(long orderId) {
+        return Optional.ofNullable(orders.get(orderId));
+    }
+
+    @Override
     public boolean markReturnedForBook(int bookId) {
         for (BorrowOrderEntity o : orders.values()) {
             if (o.bookId() == bookId && ("BORROWED".equals(o.status()) || "OVERDUE".equals(o.status()))) {

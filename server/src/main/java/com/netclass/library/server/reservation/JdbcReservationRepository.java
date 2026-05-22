@@ -38,18 +38,45 @@ final class JdbcReservationRepository implements ReservationRepository {
 
     @Override
     public List<String> listWaitingSummary() {
+        return listWaitingSummary(null);
+    }
+
+    @Override
+    public List<String> listWaitingSummary(Integer bookId) {
         List<String> out = new ArrayList<>();
-        String sql = "SELECT r.reservation_id, r.user_id, b.title FROM lib_reservation r "
-                + "JOIN lib_book b ON r.book_id=b.book_id WHERE r.status='WAITING' ORDER BY r.reservation_id LIMIT 30";
-        try (Connection c = jdbc.open();
-             PreparedStatement ps = c.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                out.add("#" + rs.getLong("reservation_id") + " " + rs.getString("user_id") + " → " + rs.getString("title"));
+        String sql = "SELECT r.reservation_id, r.user_id, r.book_id, b.title FROM lib_reservation r "
+                + "JOIN lib_book b ON r.book_id=b.book_id WHERE r.status='WAITING' "
+                + (bookId == null || bookId <= 0 ? "" : "AND r.book_id=? ")
+                + "ORDER BY r.reservation_id LIMIT 30";
+        try (Connection c = jdbc.open(); PreparedStatement ps = c.prepareStatement(sql)) {
+            if (bookId != null && bookId > 0) {
+                ps.setInt(1, bookId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add("reservationId=" + rs.getLong("reservation_id")
+                            + " user=" + rs.getString("user_id")
+                            + " book=" + rs.getInt("book_id")
+                            + " title=" + rs.getString("title"));
+                }
             }
         } catch (Exception e) {
             System.err.println("[Lib-DB] reservation list: " + e.getMessage());
         }
         return out;
+    }
+
+    @Override
+    public boolean allocate(long reservationId, String librarianId) {
+        String sql = "UPDATE lib_reservation SET status='ALLOCATED', allocated_by=? "
+                + "WHERE reservation_id=? AND status='WAITING'";
+        try (Connection c = jdbc.open(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, librarianId);
+            ps.setLong(2, reservationId);
+            return ps.executeUpdate() > 0;
+        } catch (Exception e) {
+            System.err.println("[Lib-DB] reservation allocate: " + e.getMessage());
+            return false;
+        }
     }
 }

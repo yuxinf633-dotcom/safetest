@@ -51,6 +51,57 @@ final class JdbcBorrowRepository implements BorrowRepository {
     }
 
     @Override
+    public boolean approveWithInventory(long orderId, String librarianId, int borrowDays) {
+        String orderSql = "SELECT book_id, status FROM lib_borrow_order WHERE order_id=? FOR UPDATE";
+        String stockSql = "UPDATE lib_book SET available_count = available_count - 1 "
+                + "WHERE book_id=? AND shelf_status=1 AND available_count > 0";
+        String approveSql = "UPDATE lib_borrow_order SET status='BORROWED', approved_by=?, borrow_at=NOW(), "
+                + "due_at=DATE_ADD(NOW(), INTERVAL ? DAY) WHERE order_id=? AND status='PENDING'";
+        try (Connection c = jdbc.open()) {
+            c.setAutoCommit(false);
+            try {
+                int bookId;
+                try (PreparedStatement ps = c.prepareStatement(orderSql)) {
+                    ps.setLong(1, orderId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next() || !"PENDING".equals(rs.getString("status"))) {
+                            c.rollback();
+                            return false;
+                        }
+                        bookId = rs.getInt("book_id");
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(stockSql)) {
+                    ps.setInt(1, bookId);
+                    if (ps.executeUpdate() == 0) {
+                        c.rollback();
+                        return false;
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(approveSql)) {
+                    ps.setString(1, librarianId);
+                    ps.setInt(2, borrowDays);
+                    ps.setLong(3, orderId);
+                    if (ps.executeUpdate() == 0) {
+                        c.rollback();
+                        return false;
+                    }
+                }
+                c.commit();
+                return true;
+            } catch (Exception e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        } catch (Exception e) {
+            System.err.println("[Lib-DB] borrow approveWithInventory: " + e.getMessage());
+            return false;
+        }
+    }
+
+    @Override
     public boolean reject(long orderId, String librarianId) {
         String sql = "UPDATE lib_borrow_order SET status='REJECTED', approved_by=? WHERE order_id=? AND status='PENDING'";
         try (Connection c = jdbc.open(); PreparedStatement ps = c.prepareStatement(sql)) {
@@ -91,6 +142,56 @@ final class JdbcBorrowRepository implements BorrowRepository {
     }
 
     @Override
+    public boolean markReturnedWithInventory(long orderId) {
+        String orderSql = "SELECT book_id, status FROM lib_borrow_order WHERE order_id=? FOR UPDATE";
+        String returnSql = "UPDATE lib_borrow_order SET status='RETURNED', return_at=NOW() "
+                + "WHERE order_id=? AND status IN ('BORROWED','OVERDUE')";
+        String stockSql = "UPDATE lib_book SET available_count = LEAST(total_count, available_count + 1) WHERE book_id=?";
+        try (Connection c = jdbc.open()) {
+            c.setAutoCommit(false);
+            try {
+                int bookId;
+                try (PreparedStatement ps = c.prepareStatement(orderSql)) {
+                    ps.setLong(1, orderId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            c.rollback();
+                            return false;
+                        }
+                        String status = rs.getString("status");
+                        if (!"BORROWED".equals(status) && !"OVERDUE".equals(status)) {
+                            c.rollback();
+                            return false;
+                        }
+                        bookId = rs.getInt("book_id");
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(returnSql)) {
+                    ps.setLong(1, orderId);
+                    if (ps.executeUpdate() == 0) {
+                        c.rollback();
+                        return false;
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(stockSql)) {
+                    ps.setInt(1, bookId);
+                    ps.executeUpdate();
+                }
+                c.commit();
+                return true;
+            } catch (Exception e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        } catch (Exception e) {
+            System.err.println("[Lib-DB] borrow returnWithInventory: " + e.getMessage());
+            return false;
+        }
+    }
+
+    @Override
     public List<BorrowOrderEntity> listByUser(String userId) {
         return queryList("SELECT * FROM lib_borrow_order WHERE user_id=? ORDER BY order_id DESC LIMIT 20", userId);
     }
@@ -98,6 +199,22 @@ final class JdbcBorrowRepository implements BorrowRepository {
     @Override
     public List<BorrowOrderEntity> listPending() {
         return queryList("SELECT * FROM lib_borrow_order WHERE status='PENDING' ORDER BY order_id", null);
+    }
+
+    @Override
+    public Optional<BorrowOrderEntity> findById(long orderId) {
+        String sql = "SELECT * FROM lib_borrow_order WHERE order_id=? LIMIT 1";
+        try (Connection c = jdbc.open(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setLong(1, orderId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(map(rs));
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("[Lib-DB] borrow findById: " + e.getMessage());
+        }
+        return Optional.empty();
     }
 
     @Override

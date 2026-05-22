@@ -11,6 +11,10 @@ public interface ReservationRepository {
 
     List<String> listWaitingSummary();
 
+    List<String> listWaitingSummary(Integer bookId);
+
+    boolean allocate(long reservationId, String librarianId);
+
     static ReservationRepository create(LibrarySettings settings) {
         if (settings.jdbcUrl() != null && !settings.jdbcUrl().isBlank()) {
             return new JdbcReservationRepository(new JdbcSupport(settings.jdbcUrl(), settings.jdbcUser(), settings.jdbcPassword()));

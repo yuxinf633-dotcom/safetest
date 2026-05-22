@@ -12,15 +12,25 @@ public interface BorrowRepository {
 
     boolean approve(long orderId, String librarianId, int borrowDays);
 
+    default boolean approveWithInventory(long orderId, String librarianId, int borrowDays) {
+        return approve(orderId, librarianId, borrowDays);
+    }
+
     boolean reject(long orderId, String librarianId);
 
     boolean renew(String userId, int bookId, int extraDays);
 
     boolean markReturned(long orderId);
 
+    default boolean markReturnedWithInventory(long orderId) {
+        return markReturned(orderId);
+    }
+
     List<BorrowOrderEntity> listByUser(String userId);
 
     List<BorrowOrderEntity> listPending();
+
+    Optional<BorrowOrderEntity> findById(long orderId);
 
     Optional<BorrowOrderEntity> findActiveBorrow(String userId, int bookId);
 
