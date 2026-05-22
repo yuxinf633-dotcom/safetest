@@ -8,6 +8,7 @@ import com.netclass.library.client.ui.HomePanel;
 import com.netclass.library.client.ui.KerberosTracePanel;
 import com.netclass.library.client.ui.LibraryManagePanel;
 import com.netclass.library.client.ui.LoginPanel;
+import com.netclass.library.client.ui.AdminWorkbenchPanel;
 import com.netclass.library.client.ui.StaffWorkbenchPanel;
 import com.netclass.library.client.ui.RegisterDialog;
 import com.netclass.library.client.ui.UiTheme;
@@ -56,12 +57,19 @@ public class ClientUI extends JFrame {
     private final KerberosTracePanel tracePanel;
     private final LibraryManagePanel libraryManagePanel;
     private final StaffWorkbenchPanel staffWorkbenchPanel;
+    private final AdminWorkbenchPanel adminWorkbenchPanel;
 
     private enum StaffResultMode {
         NONE, AUDIT_PANEL, AUDIT_PANEL_DIALOG, SHELF_PANEL_DIALOG
     }
 
     private StaffResultMode staffResultMode = StaffResultMode.NONE;
+
+    private enum AdminResultMode {
+        NONE, USER_PANEL, USER_DIALOG, SECURITY_LOG_PANEL
+    }
+
+    private AdminResultMode adminResultMode = AdminResultMode.NONE;
 
     private JButton activeNav;
     private boolean hasTgt;
@@ -109,6 +117,27 @@ public class ClientUI extends JFrame {
                 runStaffAp(ActionCodes.SHELF_MANAGE, bookId, "off", StaffResultMode.SHELF_PANEL_DIALOG);
             }
         });
+        adminWorkbenchPanel = new AdminWorkbenchPanel(new AdminWorkbenchPanel.Actions() {
+            @Override
+            public void refreshUserList() {
+                runAdminAp(ActionCodes.USER_ADMIN, null, AdminResultMode.USER_PANEL);
+            }
+
+            @Override
+            public void freezeUser(String userId) {
+                runAdminAp(ActionCodes.USER_ADMIN, "freeze:" + userId, AdminResultMode.USER_DIALOG);
+            }
+
+            @Override
+            public void unfreezeUser(String userId) {
+                runAdminAp(ActionCodes.USER_ADMIN, "unfreeze:" + userId, AdminResultMode.USER_DIALOG);
+            }
+
+            @Override
+            public void refreshSecurityLog() {
+                runAdminAp(ActionCodes.AUDIT_LOG, null, AdminResultMode.SECURITY_LOG_PANEL);
+            }
+        });
         tracePanel = new KerberosTracePanel(new KerberosTracePanel.Actions() {
             @Override
             public void runAs() {
@@ -127,8 +156,7 @@ public class ClientUI extends JFrame {
 
             @Override
             public void viewCipher() {
-                refreshCipherTextPanel();
-                KerberosTracePanel.showCipherDialog(ClientUI.this, kerberos.formatCipherTextSummary());
+                KerberosTracePanel.showCipherDialog(ClientUI.this, kerberos.buildCipherTextSections());
             }
         });
 
@@ -278,21 +306,8 @@ public class ClientUI extends JFrame {
         modulePanel.add(new HomePanel(), MOD_HOME);
         modulePanel.add(libraryManagePanel, MOD_LIBRARY);
         modulePanel.add(staffWorkbenchPanel, MOD_STAFF);
-        modulePanel.add(adminPanel(), MOD_ADMIN);
+        modulePanel.add(adminWorkbenchPanel, MOD_ADMIN);
         modulePanel.add(tracePanel, MOD_KERBEROS);
-    }
-
-    private JPanel adminPanel() {
-        JPanel p = new JPanel(new GridLayout(2, 1, 0, 10));
-        p.setBackground(Color.WHITE);
-        p.setBorder(new EmptyBorder(12, 16, 12, 16));
-        p.add(new BusinessPanel("用户管理",
-                "留空列出用户；freeze:账号 / unfreeze:账号 可冻结或解冻用户（action=8）。",
-                ActionCodes.USER_ADMIN, "", false, this::runBusinessAp));
-        p.add(new BusinessPanel("安全日志",
-                "查看认证、越权、借还等审计日志（action=9）。",
-                ActionCodes.AUDIT_LOG, "", false, this::runBusinessAp));
-        return p;
     }
 
     private void handleLogin(String userId, String pwd) {
@@ -375,11 +390,11 @@ public class ClientUI extends JFrame {
                         showLibraryOpDialog(action, r);
                     }
                     applyStaffResult(r);
+                    applyAdminResult(r);
                     if (r.success()) {
                         tracePanel.setStepStatus(4, "成功");
                         tracePanel.setStepStatus(5, "成功");
                     }
-                    refreshCipherTextPanel();
                 } catch (Exception e) {
                     tracePanel.setResult("错误: " + e.getMessage());
                 }
@@ -411,7 +426,6 @@ public class ClientUI extends JFrame {
                         tracePanel.setStepStatus(4, "成功");
                         tracePanel.setStepStatus(5, "成功");
                     }
-                    refreshCipherTextPanel();
                 } catch (Exception e) {
                     tracePanel.setResult("错误: " + e.getMessage());
                 } finally {
@@ -433,6 +447,55 @@ public class ClientUI extends JFrame {
                 staffWorkbenchPanel.setShelfResult(text);
                 showLibraryOpDialog(ActionCodes.SHELF_MANAGE, r);
             }
+            default -> {
+            }
+        }
+    }
+
+    private void runAdminAp(int action, String hint, AdminResultMode mode) {
+        if (!ensureSt()) {
+            return;
+        }
+        adminResultMode = mode;
+        appendKerberosLog("管理 AP action=" + action + (hint == null ? "" : " hint=" + hint));
+        new SwingWorker<ApResult, Void>() {
+            @Override
+            protected ApResult doInBackground() {
+                return onApReqWithResource(0, hint, action);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    ApResult result = get();
+                    String text = result.displayText() == null ? "" : result.displayText();
+                    tracePanel.setResult(text);
+                    applyAdminResult(result);
+                    if (result.success()) {
+                        tracePanel.setStepStatus(4, "成功");
+                        tracePanel.setStepStatus(5, "成功");
+                    }
+                } catch (Exception e) {
+                    tracePanel.setResult("错误: " + e.getMessage());
+                } finally {
+                    adminResultMode = AdminResultMode.NONE;
+                }
+            }
+        }.execute();
+    }
+
+    private void applyAdminResult(ApResult r) {
+        String text = r.displayText() == null ? "" : r.displayText();
+        switch (adminResultMode) {
+            case USER_PANEL -> adminWorkbenchPanel.setUserResult(text);
+            case USER_DIALOG -> {
+                adminWorkbenchPanel.setUserResult(text);
+                showLibraryOpDialog(ActionCodes.USER_ADMIN, r);
+                if (r.success()) {
+                    runAdminAp(ActionCodes.USER_ADMIN, null, AdminResultMode.USER_PANEL);
+                }
+            }
+            case SECURITY_LOG_PANEL -> adminWorkbenchPanel.setSecurityLogResult(text);
             default -> {
             }
         }
@@ -560,7 +623,6 @@ public class ClientUI extends JFrame {
     private void refreshTicketPanel() {
         tracePanel.refreshTickets(hasTgt, formatTime(kerberos.tgtExpireAtMillis()), hasSt,
                 formatTime(kerberos.stExpireAtMillis()));
-        refreshCipherTextPanel();
     }
 
     private String formatTime(long epoch) {
@@ -568,10 +630,6 @@ public class ClientUI extends JFrame {
             return "-";
         }
         return LocalDateTime.ofInstant(Instant.ofEpochMilli(epoch), ZoneId.systemDefault()).format(TIME_FMT);
-    }
-
-    private void refreshCipherTextPanel() {
-        tracePanel.setCipherText(kerberos.formatCipherTextSummary());
     }
 
     private void appendKerberosLog(String message) {

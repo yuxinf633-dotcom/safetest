@@ -531,33 +531,221 @@ public final class KerberosClientService {
         sb.append(text);
     }
 
+    /** 密文弹窗四段内容（HTML，供标签页展示）。 */
+    public record CipherTextSections(
+            String algorithmHtml,
+            String sessionCacheHtml,
+            String wireCipherHtml,
+            String cryptoCompareHtml
+    ) {
+    }
+
+    public CipherTextSections buildCipherTextSections() {
+        String emptyHint = "";
+        if (!hasAnyWireCipher()) {
+            emptyHint = htmlNote("尚无密文缓存，请依次完成：登录(AS) → Kerberos 页 TGS → 业务模块 AP");
+        }
+        return new CipherTextSections(
+                htmlWrap(buildAlgorithmHtml() + emptyHint),
+                htmlWrap(buildSessionCacheHtml()),
+                htmlWrap(buildWireCipherHtml()),
+                htmlWrap(buildCryptoCompareHtml())
+        );
+    }
+
+    /** @deprecated 弹窗请用 {@link #buildCipherTextSections()} */
     public String formatCipherTextSummary() {
+        CipherTextSections s = buildCipherTextSections();
+        return stripHtml(s.algorithmHtml()) + "\n\n" + stripHtml(s.sessionCacheHtml())
+                + "\n\n" + stripHtml(s.wireCipherHtml()) + "\n\n" + stripHtml(s.cryptoCompareHtml());
+    }
+
+    private String buildAlgorithmHtml() {
         StringBuilder sb = new StringBuilder();
-        sb.append("crypto.algorithm=DES").append('\n');
-        appendWire(sb, "AS encPart", session.wireAsEncPartB64());
-        appendWire(sb, "TGS authenticator", session.wireTgsAuthenticatorB64());
-        appendWire(sb, "TGS encPart", session.wireTgsEncPartB64());
-        appendWire(sb, "AP authenticator", session.wireApAuthenticatorB64());
-        appendWire(sb, "AP businessPayload", session.wireApBusinessPayloadB64());
-        appendWire(sb, "AP_REP encResponse", session.wireApRepEncResponseB64());
-        if (sb.length() == "crypto.algorithm=DES\n".length()) {
-            sb.append("（尚无密文，请先完成 AS/TGS/AP）");
+        sb.append(htmlHeading("DES 与 Kerberos 在本课设中的用法"));
+        htmlLine(sb, "对称算法", "DES/CBC/PKCS5Padding");
+        htmlLine(sb, "会话密钥", "8 字节，由 KDC 在 encPart 中下发");
+        htmlLine(sb, "线路上敏感字段", "Base64 包装的 DES 密文；外层 TCP 帧另有 MAC");
+        htmlLine(sb, "密钥流转", "AS：口令派生密钥 → TGS：Kc_tgs → AP：Kc_v");
+        return sb.toString();
+    }
+
+    private String buildSessionCacheHtml() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(htmlHeading("本机已解析/缓存的状态（非线路上明文）"));
+        htmlLine(sb, "当前用户", nullToDash(session.sessionUserId()));
+        htmlLine(sb, "用户等级", "L" + (session.userLevel() > 0 ? session.userLevel() : "-"));
+        htmlLine(sb, "Kc_tgs", keyDesc(session.kcTgs()));
+        htmlLine(sb, "Kc_v", keyDesc(session.kcV()));
+        htmlBlock(sb, "TGT 字段 ticketTgt（仍为密文票根）", wrapPreview(session.ticketTgt(), 2000));
+        htmlBlock(sb, "ST 字段 ticketSt（仍为密文票根）", wrapPreview(session.ticketSt(), 2000));
+        if (session.lastAsRepJson() != null && !session.lastAsRepJson().isBlank()) {
+            htmlBlock(sb, "AS_REP 原始 JSON", wrapPreview(session.lastAsRepJson(), 2000));
         }
         return sb.toString();
     }
 
-    private static void appendWire(StringBuilder sb, String label, String b64) {
-        sb.append('\n').append(label).append(": ");
+    private String buildWireCipherHtml() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(htmlHeading("发送/接收时缓存的 Base64 密文（完整长度）"));
+        appendWireBlockHtml(sb, "【AS→C】encPart", "AS 响应加密部分，内含 Kc_tgs", session.wireAsEncPartB64());
+        appendWireBlockHtml(sb, "【C→TGS】Authenticator", "TGS 请求认证体，Kc_tgs 加密",
+                session.wireTgsAuthenticatorB64());
+        appendWireBlockHtml(sb, "【TGS→C】encPart", "TGS 响应加密部分，内含 Kc_v 与 ST",
+                session.wireTgsEncPartB64());
+        appendWireBlockHtml(sb, "【C→V】AP Authenticator", "AP 认证体，Kc_v 加密",
+                session.wireApAuthenticatorB64());
+        appendWireBlockHtml(sb, "【C→V】AP businessPayload", "业务 JSON，Kc_v 加密",
+                session.wireApBusinessPayloadB64());
+        appendWireBlockHtml(sb, "【V→C】AP_REP encResponse", "AP 响应密文，Kc_v 解密",
+                session.wireApRepEncResponseB64());
+        return sb.toString();
+    }
+
+    private String buildCryptoCompareHtml() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(htmlHeading("用本地会话密钥可还原的明文对照"));
+        appendCryptoExplainHtml(sb, "AS encPart", "用户口令 SHA-256 → DES 密钥",
+                "JSON{ kcTgs, lifetimeSec, userLevel … }",
+                session.wireAsEncPartB64(), null, DecryptStyle.NONE);
+        appendCryptoExplainHtml(sb, "TGS Authenticator", "Kc_tgs",
+                "JSON{ clientId, timestamp, sequence }",
+                session.wireTgsAuthenticatorB64(), session.kcTgs(), DecryptStyle.UTF8_JSON);
+        appendCryptoExplainHtml(sb, "TGS encPart", "Kc_tgs",
+                "JSON{ kcV, lifetimeSec … }",
+                session.wireTgsEncPartB64(), session.kcTgs(), DecryptStyle.ENC_PART);
+        appendCryptoExplainHtml(sb, "AP Authenticator", "Kc_v",
+                "JSON{ clientId, timestamp, sequence }",
+                session.wireApAuthenticatorB64(), session.kcV(), DecryptStyle.UTF8_JSON);
+        appendCryptoExplainHtml(sb, "AP businessPayload", "Kc_v",
+                "JSON{ resourceId, action, resourceHint … }",
+                session.wireApBusinessPayloadB64(), session.kcV(), DecryptStyle.UTF8_JSON);
+        appendCryptoExplainHtml(sb, "AP_REP encResponse", "Kc_v",
+                "JSON 业务响应",
+                session.wireApRepEncResponseB64(), session.kcV(), DecryptStyle.UTF8_JSON);
+        return sb.toString();
+    }
+
+    private static String htmlWrap(String body) {
+        return "<html><body style='font-family:微软雅黑,SansSerif;font-size:13px;color:#2a3344;margin:10px'>"
+                + body + "</body></html>";
+    }
+
+    private static String htmlHeading(String text) {
+        return "<p style='margin:0 0 12px 0'><b style='font-size:15px;color:#1a56db'>" + htmlEsc(text) + "</b></p>";
+    }
+
+    private static void htmlLine(StringBuilder sb, String label, String value) {
+        sb.append("<p style='margin:4px 0'><b>").append(htmlEsc(label)).append("</b>：")
+                .append(htmlEsc(value)).append("</p>");
+    }
+
+    private static void htmlBlock(StringBuilder sb, String label, String value) {
+        sb.append("<p style='margin:10px 0 4px 0'><b>").append(htmlEsc(label)).append("</b></p>");
+        sb.append("<pre style='font-family:Consolas,monospace;font-size:12px;background:#f4f6fb;"
+                + "padding:8px;border-radius:4px;white-space:pre-wrap;word-break:break-all'>")
+                .append(htmlEsc(value)).append("</pre>");
+    }
+
+    private static String htmlNote(String text) {
+        return "<p style='margin:12px 0;padding:8px;background:#fff8e6;border-left:4px solid #f0a500'>"
+                + htmlEsc(text) + "</p>";
+    }
+
+    private static String htmlEsc(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private static String stripHtml(String html) {
+        return html.replaceAll("<[^>]+>", "").replace("&amp;", "&")
+                .replace("&lt;", "<").replace("&gt;", ">");
+    }
+
+    private static void appendWireBlockHtml(StringBuilder sb, String label, String note, String b64) {
+        sb.append("<p style='margin:14px 0 6px 0'><b style='color:#0d6b5c'>").append(htmlEsc(label)).append("</b></p>");
+        sb.append("<p style='margin:2px 0;color:#5a6578'>").append(htmlEsc(note)).append("</p>");
         if (b64 == null || b64.isEmpty()) {
-            sb.append('-');
+            sb.append("<p>（尚未产生）</p>");
         } else {
-            int show = Math.min(48, b64.length());
-            sb.append(b64, 0, show);
-            if (b64.length() > show) {
-                sb.append("...(").append(b64.length()).append(" chars)");
-            }
+            sb.append("<p><b>Base64</b> 共 <b>").append(b64.length()).append("</b> 字符：</p>");
+            sb.append("<pre style='font-family:Consolas,monospace;font-size:11px;background:#f4f6fb;"
+                    + "padding:8px;white-space:pre-wrap;word-break:break-all'>")
+                    .append(htmlEsc(b64)).append("</pre>");
         }
     }
+
+    private void appendCryptoExplainHtml(StringBuilder sb, String name, String keyHint, String plainDesc,
+            String b64, byte[] sessionKey, DecryptStyle style) {
+        sb.append("<div style='margin:12px 0;padding:10px;border:1px solid #dde3ef;border-radius:6px'>");
+        sb.append("<p style='margin:0 0 6px 0'><b style='font-size:14px'>").append(htmlEsc(name)).append("</b></p>");
+        htmlLine(sb, "所用密钥", keyHint);
+        htmlLine(sb, "明文结构", plainDesc);
+        String decrypt;
+        if (b64 == null || b64.isEmpty()) {
+            decrypt = "（无密文）";
+        } else if (style == DecryptStyle.NONE || sessionKey == null) {
+            decrypt = "（需用户口令密钥；登录后未保留口令，不在此展示）";
+        } else {
+            try {
+                String plain = switch (style) {
+                    case ENC_PART -> decryptEncPartToJson(b64, sessionKey).toString();
+                    case UTF8_JSON -> new String(SessionCrypto.unsealFromBase64(b64, sessionKey), StandardCharsets.UTF_8);
+                    default -> "";
+                };
+                decrypt = wrapPreview(plain, 500);
+            } catch (Exception e) {
+                decrypt = "（失败 - " + e.getMessage() + "）";
+            }
+        }
+        sb.append("<p style='margin:6px 0'><b>解密结果</b>：</p>");
+        sb.append("<pre style='font-family:Consolas,monospace;font-size:12px;background:#eefaf3;"
+                + "padding:8px;white-space:pre-wrap'>").append(htmlEsc(decrypt)).append("</pre>");
+        sb.append("</div>");
+    }
+
+    private boolean hasAnyWireCipher() {
+        return nonEmpty(session.wireAsEncPartB64())
+                || nonEmpty(session.wireTgsAuthenticatorB64())
+                || nonEmpty(session.wireTgsEncPartB64())
+                || nonEmpty(session.wireApAuthenticatorB64())
+                || nonEmpty(session.wireApBusinessPayloadB64())
+                || nonEmpty(session.wireApRepEncResponseB64());
+    }
+
+    private static boolean nonEmpty(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    private static String nullToDash(String s) {
+        return s == null || s.isBlank() ? "（无）" : s;
+    }
+
+    private static String keyDesc(byte[] key) {
+        if (key == null || key.length == 0) {
+            return "（未获取）";
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte b : key) {
+            hex.append(String.format("%02x", b));
+        }
+        return hex + " （" + key.length + " 字节，仅内存）";
+    }
+
+    private static String wrapPreview(String text, int lineWidth) {
+        if (text == null || text.isBlank()) {
+            return "（无）";
+        }
+        String oneLine = text.replace('\n', ' ').replace('\r', ' ');
+        if (oneLine.length() <= lineWidth) {
+            return oneLine;
+        }
+        return oneLine.substring(0, lineWidth) + "…（共 " + text.length() + " 字符，完整内容见第三节）";
+    }
+
+    private enum DecryptStyle { NONE, UTF8_JSON, ENC_PART }
 
     public static String formatApRepForUi(String json) {
         if (json == null || json.isBlank()) {
