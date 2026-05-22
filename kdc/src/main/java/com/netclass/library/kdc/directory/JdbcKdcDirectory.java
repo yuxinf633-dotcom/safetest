@@ -4,6 +4,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 public final class JdbcKdcDirectory implements KdcDirectory {
@@ -131,6 +133,70 @@ public final class JdbcKdcDirectory implements KdcDirectory {
                 return ticketIssuedAtMillis <= rs.getTimestamp("revoked_at").getTime();
             }
         } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @Override
+    public List<String> listUsers() {
+        List<String> out = new ArrayList<>();
+        String sql = "SELECT user_id, user_level, role_code, display_name, account_status "
+                + "FROM kdc_user_credentials ORDER BY user_id";
+        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+             PreparedStatement ps = c.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                out.add(rs.getString("user_id") + " L" + rs.getInt("user_level")
+                        + " " + rs.getString("role_code")
+                        + " " + rs.getString("display_name")
+                        + (rs.getInt("account_status") == 1 ? " [正常]" : " [冻结]"));
+            }
+        } catch (Exception e) {
+            System.err.println("[KDC-DB] listUsers: " + e.getMessage());
+        }
+        return out;
+    }
+
+    @Override
+    public boolean setAccountStatus(String userId, int status) {
+        String sql = "UPDATE kdc_user_credentials SET account_status=? WHERE user_id=?";
+        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, status == 1 ? 1 : 0);
+            ps.setString(2, userId);
+            return ps.executeUpdate() > 0;
+        } catch (Exception e) {
+            System.err.println("[KDC-DB] setAccountStatus: " + e.getMessage());
+            return false;
+        }
+    }
+
+    @Override
+    public boolean revokeTickets(String userId, String adminId, String reason) {
+        String sql = "INSERT INTO kdc_ticket_revocation (user_id, revoked_by, reason) VALUES (?, ?, ?) "
+                + "ON DUPLICATE KEY UPDATE revoked_by=VALUES(revoked_by), reason=VALUES(reason), revoked_at=NOW()";
+        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, userId);
+            ps.setString(2, adminId);
+            ps.setString(3, reason);
+            return ps.executeUpdate() > 0;
+        } catch (Exception e) {
+            System.err.println("[KDC-DB] revokeTickets: " + e.getMessage());
+            return false;
+        }
+    }
+
+    @Override
+    public boolean clearTicketRevocation(String userId) {
+        String sql = "DELETE FROM kdc_ticket_revocation WHERE user_id = ?";
+        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, userId);
+            ps.executeUpdate();
+            return true;
+        } catch (Exception e) {
+            System.err.println("[KDC-DB] clearTicketRevocation: " + e.getMessage());
             return false;
         }
     }

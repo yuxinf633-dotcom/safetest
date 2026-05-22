@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LibraryBusinessServiceTest {
 
     @Test
-    void readerBorrowLibrarianAuditAndAdminFreezeRevokesOldTicket() throws Exception {
+    void readerBorrowLibrarianAuditAndServerUserAdminIsMigratedToKdc() throws Exception {
         LibraryBusinessService service = new LibraryBusinessService(LibrarySettings.load());
 
         DecryptedTicket readerTicket = ticket("READER_CHAIN_" + System.nanoTime(), 1, System.currentTimeMillis());
@@ -51,27 +51,14 @@ class LibraryBusinessServiceTest {
         );
         assertEquals(StatusCodes.SUCCESS, returned.status());
 
-        Thread.sleep(2L);
         DecryptedTicket adminTicket = ticket("ADMIN_CHAIN", 3, System.currentTimeMillis());
-        LibraryBusinessService.BusinessOutcome freeze = service.dispatch(
+        LibraryBusinessService.BusinessOutcome migrated = service.dispatch(
                 adminTicket,
                 new BusinessRequest(0, ActionCodes.USER_ADMIN, "freeze:" + readerTicket.clientId(), null),
                 false
         );
-        assertEquals(StatusCodes.SUCCESS, freeze.status());
-
-        LibraryBusinessService.BusinessOutcome revoked = service.dispatch(
-                readerTicket,
-                new BusinessRequest(1002, ActionCodes.RESERVE, null, null),
-                false
-        );
-        assertEquals(StatusCodes.ERR_TICKET_EXPIRED, revoked.status());
-
-        service.dispatch(
-                adminTicket,
-                new BusinessRequest(0, ActionCodes.USER_ADMIN, "unfreeze:" + readerTicket.clientId(), null),
-                false
-        );
+        assertEquals(StatusCodes.ERR_ACTION_INVALID, migrated.status());
+        assertTrue(migrated.message().contains("KDC"));
     }
 
     @Test

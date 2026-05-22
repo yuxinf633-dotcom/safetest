@@ -473,14 +473,18 @@ public class ClientUI extends JFrame {
     }
 
     private void runAdminAp(int action, String hint, AdminResultMode mode) {
-        if (!ensureSt()) {
+        if (action == ActionCodes.USER_ADMIN ? !ensureTgt() : !ensureSt()) {
             return;
         }
         adminResultMode = mode;
-        appendKerberosLog("管理 AP action=" + action + (hint == null ? "" : " hint=" + hint));
+        appendKerberosLog((action == ActionCodes.USER_ADMIN ? "KDC 用户管理" : "管理 AP")
+                + " action=" + action + (hint == null ? "" : " hint=" + hint));
         new SwingWorker<ApResult, Void>() {
             @Override
             protected ApResult doInBackground() {
+                if (action == ActionCodes.USER_ADMIN) {
+                    return onKdcUserAdmin(hint);
+                }
                 return onApReqWithResource(0, hint, action);
             }
 
@@ -535,6 +539,30 @@ public class ClientUI extends JFrame {
         }
     }
 
+    private ApResult onKdcUserAdmin(String hint) {
+        try {
+            String command = "LIST_USERS";
+            String target = null;
+            String normalized = hint == null ? "" : hint.trim();
+            if (normalized.startsWith("freeze:")) {
+                command = "FREEZE";
+                target = normalized.substring(7).trim();
+            } else if (normalized.startsWith("unfreeze:")) {
+                command = "UNFREEZE";
+                target = normalized.substring(9).trim();
+            }
+            KerberosClientService.ApExchangeResult result =
+                    kerberos.sendKdcAdminRequest(command, target, true);
+            return new ApResult(result.success(), result.payload(), result.displayText());
+        } catch (Exception e) {
+            String msg = e.getMessage();
+            if (msg == null || msg.isBlank()) {
+                msg = "无响应（请确认 KDC 正在运行）";
+            }
+            return new ApResult(false, null, "KDC 用户管理失败: " + msg);
+        }
+    }
+
     private void showLibraryOpDialog(int action, ApResult r) {
         String op = ActionCodes.label(action);
         String msg = r.displayText();
@@ -566,6 +594,16 @@ public class ClientUI extends JFrame {
             JOptionPane.showMessageDialog(this,
                     "请先在「Kerberos 协议」模块执行 TGS 获取 ST。",
                     "需要服务票据", JOptionPane.INFORMATION_MESSAGE);
+            return false;
+        }
+        return true;
+    }
+
+    private boolean ensureTgt() {
+        if (!hasTgt) {
+            JOptionPane.showMessageDialog(this,
+                    "请先登录获取 TGT。",
+                    "需要认证票据", JOptionPane.INFORMATION_MESSAGE);
             return false;
         }
         return true;

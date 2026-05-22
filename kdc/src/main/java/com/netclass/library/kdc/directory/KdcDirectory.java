@@ -2,6 +2,7 @@ package com.netclass.library.kdc.directory;
 
 import com.netclass.library.kdc.config.KdcSettings;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface KdcDirectory {
@@ -16,6 +17,14 @@ public interface KdcDirectory {
     void clearAuthFailures(String userId);
 
     boolean isTicketRevoked(String userId, long ticketIssuedAtMillis);
+
+    List<String> listUsers();
+
+    boolean setAccountStatus(String userId, int status);
+
+    boolean revokeTickets(String userId, String adminId, String reason);
+
+    boolean clearTicketRevocation(String userId);
 
     static KdcDirectory create(KdcSettings settings) {
         if (settings.jdbcUrl() != null && !settings.jdbcUrl().isBlank()) {

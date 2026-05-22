@@ -32,7 +32,7 @@ public final class AdminWorkbenchPanel extends JPanel {
         setBorder(new EmptyBorder(12, 16, 12, 16));
 
         JLabel intro = new JLabel("<html><b>系统管理</b>（管理员 Level 3）<br/>"
-                + "用户管理 action=8 · 安全日志 action=9 · 请先完成 Kerberos TGS</html>");
+                + "用户管理由 KDC 处理 · 安全日志 action=9 · 安全日志请先完成 Kerberos TGS</html>");
         intro.setFont(UiTheme.UI_FONT);
         intro.setForeground(new Color(70, 80, 95));
         add(intro, BorderLayout.NORTH);
@@ -93,7 +93,7 @@ public final class AdminWorkbenchPanel extends JPanel {
         tab.add(form, BorderLayout.NORTH);
 
         UiTheme.styleMonoArea(userResult, 14);
-        userResult.setText("（点击「刷新用户列表」加载 kdc_user_credentials）");
+        userResult.setText("（点击「刷新用户列表」向 KDC 加载 kdc_user_credentials）");
         JScrollPane scroll = new JScrollPane(userResult);
         scroll.setBorder(new TitledBorder("用户账号列表"));
         scroll.setPreferredSize(new Dimension(0, 280));

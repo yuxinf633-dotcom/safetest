@@ -5,7 +5,6 @@ import com.netclass.library.common.StatusCodes;
 import com.netclass.library.common.dto.BusinessRequest;
 import com.netclass.library.common.dto.BusinessResultPayload;
 import com.netclass.library.common.dto.DecryptedTicket;
-import com.netclass.library.server.admin.UserAdminRepository;
 import com.netclass.library.server.audit.AuditRepository;
 import com.netclass.library.server.authz.PermissionMatrix;
 import com.netclass.library.server.book.BookEntity;
@@ -22,7 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Library workflows for borrow, reservation, staff audit, shelf management, and user administration.
+ * Library workflows for borrow, reservation, staff audit, shelf management, and audit logs.
  */
 public final class LibraryBusinessService {
 
@@ -47,7 +46,6 @@ public final class LibraryBusinessService {
     private final BorrowRepository borrows;
     private final ReservationRepository reservations;
     private final AuditRepository audit;
-    private final UserAdminRepository userAdmin;
     private final RevocationRepository revocations;
 
     public LibraryBusinessService(LibrarySettings settings) {
@@ -55,7 +53,6 @@ public final class LibraryBusinessService {
         this.borrows = BorrowRepository.create(settings);
         this.reservations = ReservationRepository.create(settings);
         this.audit = AuditRepository.create(settings);
-        this.userAdmin = UserAdminRepository.create(settings);
         this.revocations = RevocationRepository.create(settings);
     }
 
@@ -95,7 +92,7 @@ public final class LibraryBusinessService {
             case ActionCodes.RENEW -> renew(userId, bookId);
             case ActionCodes.RETURN_AUDIT -> staffAudit(level, userId, bookId, req.resourceHint());
             case ActionCodes.SHELF_MANAGE -> shelfManage(bookId, req.resourceHint());
-            case ActionCodes.USER_ADMIN -> userAdmin(level, userId, req);
+            case ActionCodes.USER_ADMIN -> userAdminMigrated();
             case ActionCodes.AUDIT_LOG -> auditLog(level);
             default -> fail(StatusCodes.ERR_ACTION_INVALID, "不支持的业务动作");
         };
@@ -344,44 +341,11 @@ public final class LibraryBusinessService {
         );
     }
 
-    private BusinessOutcome userAdmin(int userLevel, String adminId, BusinessRequest req) {
-        if (userLevel < 3) {
-            return fail(StatusCodes.ERR_LEVEL_DENIED, "需要管理员权限");
-        }
-        String hint = req.resourceHint() == null ? "" : req.resourceHint();
-        if (hint.startsWith("freeze:")) {
-            String target = hint.substring(7);
-            userAdmin.setAccountStatus(target, 0);
-            userAdmin.revokeTickets(target, adminId, "管理员冻结账号");
-            return new BusinessOutcome(
-                    StatusCodes.SUCCESS,
-                    "已冻结并强制下线: " + target,
-                    BusinessResultPayload.attributes("userAdmin", "冻结账号", Map.of(
-                            "targetUser", target,
-                            "enabled", "false",
-                            "ticketsRevoked", "true"
-                    ))
-            );
-        }
-        if (hint.startsWith("unfreeze:")) {
-            String target = hint.substring(9);
-            userAdmin.setAccountStatus(target, 1);
-            userAdmin.clearTicketRevocation(target);
-            return new BusinessOutcome(
-                    StatusCodes.SUCCESS,
-                    "已解冻并清除票据吊销记录: " + target,
-                    BusinessResultPayload.attributes("userAdmin", "解冻账号", Map.of(
-                            "targetUser", target,
-                            "enabled", "true",
-                            "ticketsRevoked", "false"
-                    ))
-            );
-        }
-        List<String> users = userAdmin.listUsers();
+    private BusinessOutcome userAdminMigrated() {
         return new BusinessOutcome(
-                StatusCodes.SUCCESS,
-                "用户列表",
-                BusinessResultPayload.lines("userList", "用户列表", users)
+                StatusCodes.ERR_ACTION_INVALID,
+                "用户管理已迁移到 KDC，请通过 KDC_ADMIN_REQ 执行",
+                BusinessResultPayload.empty("kdcUserAdmin", "用户管理已迁移到 KDC")
         );
     }
 

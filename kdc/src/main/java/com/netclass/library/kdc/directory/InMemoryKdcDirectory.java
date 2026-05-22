@@ -4,6 +4,7 @@ import com.netclass.library.common.crypto.DesCbcPkcs5;
 
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -48,6 +49,12 @@ public final class InMemoryKdcDirectory {
         }
         put(new KdcUserRecord(userId, passwordHashHex.toLowerCase(), userLevel));
         return true;
+    }
+
+    public static List<KdcUserRecord> listUsers() {
+        return USERS.values().stream()
+                .sorted(java.util.Comparator.comparing(KdcUserRecord::userId))
+                .toList();
     }
 
     /** Full 32-byte key material from SHA-256 hex (used for constant-time password hash comparison). */

@@ -17,6 +17,8 @@ import com.netclass.library.common.dto.AuthenticatorDto;
 import com.netclass.library.common.dto.BusinessRequest;
 import com.netclass.library.common.dto.BusinessResultPayload;
 import com.netclass.library.common.dto.ErrorPayload;
+import com.netclass.library.common.dto.KdcAdminRequestPayload;
+import com.netclass.library.common.dto.KdcAdminResponsePayload;
 import com.netclass.library.common.dto.TgsRequestPayload;
 import com.netclass.library.common.packet.HeaderMac;
 import com.netclass.library.common.packet.PacketCodec;
@@ -365,6 +367,69 @@ public final class KerberosClientService {
         return executeApOnce(business, internalNetwork);
     }
 
+    public ApExchangeResult sendKdcAdminRequest(String command, String targetUserId, boolean internalNetwork)
+            throws IOException {
+        int action = com.netclass.library.common.ActionCodes.USER_ADMIN;
+        if (settings.mockEnabled()) {
+            log.accept("KDC_ADMIN_REQ skipped (client.mock.enabled=true)");
+            ApResponsePayload payload = new ApResponsePayload(
+                    StatusCodes.SUCCESS,
+                    "（mock）未发送 KDC 管理请求",
+                    session.sessionUserId(),
+                    session.userLevel(),
+                    "INTERNAL",
+                    action,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    BusinessResultPayload.empty("mock", "Mock 模式")
+            );
+            return new ApExchangeResult(true, payload, formatPayloadForUi(payload), StatusCodes.SUCCESS);
+        }
+        if (session.ticketTgt() == null || session.kcTgs() == null) {
+            throw new IOException("无有效 AS/TGT 会话（请先成功登录）");
+        }
+
+        int authSeq = authSequence.getAndIncrement();
+        String authB64;
+        try {
+            authB64 = buildAuthenticatorBase64(session.sessionUserId(), session.kcTgs(), authSeq);
+        } catch (GeneralSecurityException e) {
+            throw new IOException("KDC 管理 Authenticator 加密失败", e);
+        }
+
+        KdcAdminRequestPayload body = new KdcAdminRequestPayload(
+                session.ticketTgt(),
+                authB64,
+                command,
+                targetUserId,
+                null
+        );
+        byte[] payload = body.toJsonBytes();
+        int s = seq.getAndIncrement();
+        byte[] frame = PacketCodec.buildFrame(
+                ProtocolConstants.HEADER_LENGTH + payload.length,
+                ProtocolConstants.MSG_KDC_ADMIN_REQ,
+                PacketCodec.flags(!internalNetwork),
+                PacketCodec.algoDefault(),
+                s,
+                payload,
+                settings.protocolKey()
+        );
+
+        log.accept("KDC_ADMIN_REQ -> KDC " + settings.kdcHost() + ":" + settings.kdcPort()
+                + " seq=" + s + " command=" + command
+                + (targetUserId == null || targetUserId.isBlank() ? "" : " target=" + targetUserId));
+        byte[] raw = tcp.sendAndReceive(settings.kdcHost(), settings.kdcPort(), frame, s);
+        byte[] jsonBytes = PacketCodec.verifyAndExtractPayload(raw, settings.protocolKey());
+        String json = new String(jsonBytes, StandardCharsets.UTF_8);
+        log.accept("KDC_ADMIN_REP raw JSON length=" + json.length());
+        return parseKdcAdminRep(json);
+    }
+
     private ApExchangeResult executeApOnce(String keyword, Integer levelFilter, boolean internalNetwork, int action)
             throws IOException {
         String k = keyword == null ? "" : keyword.trim();
@@ -481,6 +546,42 @@ public final class KerberosClientService {
             return new ApExchangeResult(ok, payload, formatPayloadForUi(payload), payload.status());
         } catch (Exception e) {
             return new ApExchangeResult(false, null, "解析 AP_REP: " + e.getMessage(), StatusCodes.ERR_BAD_REQUEST);
+        }
+    }
+
+    private ApExchangeResult parseKdcAdminRep(String json) {
+        Optional<ErrorPayload> topErr = ApiJson.tryParseError(json);
+        if (topErr.isPresent() && !json.contains("businessResult")) {
+            ErrorPayload e = topErr.get();
+            String text = e.errorCode() + (e.message().isEmpty() ? "" : " - " + e.message());
+            return new ApExchangeResult(false, null, text, e.status());
+        }
+        try {
+            KdcAdminResponsePayload rep = KdcAdminResponsePayload.fromJson(json);
+            ApResponsePayload payload = new ApResponsePayload(
+                    rep.status(),
+                    rep.message(),
+                    session.sessionUserId(),
+                    session.userLevel(),
+                    "INTERNAL",
+                    com.netclass.library.common.ActionCodes.USER_ADMIN,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    rep.businessResult()
+            );
+            return new ApExchangeResult(
+                    rep.status() == StatusCodes.SUCCESS,
+                    payload,
+                    formatPayloadForUi(payload),
+                    rep.status()
+            );
+        } catch (Exception e) {
+            return new ApExchangeResult(false, null, "解析 KDC_ADMIN_REP: " + e.getMessage(),
+                    StatusCodes.ERR_BAD_REQUEST);
         }
     }
 

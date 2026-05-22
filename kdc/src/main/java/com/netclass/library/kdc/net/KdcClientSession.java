@@ -9,6 +9,7 @@ import com.netclass.library.common.packet.PacketCodec;
 import com.netclass.library.kdc.config.KdcSettings;
 import com.netclass.library.kdc.directory.KdcDirectory;
 import com.netclass.library.kdc.service.AuthenticationService;
+import com.netclass.library.kdc.service.KdcAdminService;
 import com.netclass.library.kdc.service.KdcServiceResult;
 import com.netclass.library.kdc.service.RegistrationService;
 import com.netclass.library.kdc.service.TicketGrantingService;
@@ -30,6 +31,7 @@ public final class KdcClientSession implements Runnable {
     private final AuthenticationService authenticationService;
     private final TicketGrantingService ticketGrantingService;
     private final RegistrationService registrationService;
+    private final KdcAdminService kdcAdminService;
 
     public KdcClientSession(Socket socket, KdcSettings settings) {
         this.socket = socket;
@@ -38,6 +40,7 @@ public final class KdcClientSession implements Runnable {
         this.authenticationService = new AuthenticationService(settings, directory);
         this.ticketGrantingService = new TicketGrantingService(settings, directory);
         this.registrationService = new RegistrationService(directory);
+        this.kdcAdminService = new KdcAdminService(settings, directory);
     }
 
     @Override
@@ -56,6 +59,7 @@ public final class KdcClientSession implements Runnable {
                 case ProtocolConstants.MSG_AS_REQ -> authenticationService.process(payload, extNet);
                 case ProtocolConstants.MSG_TGS_REQ -> ticketGrantingService.process(payload, extNet);
                 case ProtocolConstants.MSG_REGISTER_REQ -> registrationService.process(payload);
+                case ProtocolConstants.MSG_KDC_ADMIN_REQ -> kdcAdminService.process(payload, extNet);
                 default -> new KdcServiceResult(
                         ErrorPayload.of(StatusCodes.ERR_BAD_REQUEST, "ERR_UNKNOWN_MSG",
                                 "unsupported msgType=0x" + Integer.toHexString(msgType & 0xff)).toJsonBytes(),
