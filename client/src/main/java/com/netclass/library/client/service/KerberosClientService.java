@@ -24,6 +24,7 @@ import com.netclass.library.common.packet.PacketCodec;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,7 +41,7 @@ public final class KerberosClientService {
     private final TcpExchange tcp;
     private final KerberosSession session = new KerberosSession();
     private final AtomicInteger seq = new AtomicInteger(1);
-    private final AtomicInteger authSequence = new AtomicInteger(1);
+    private final AtomicInteger authSequence = new AtomicInteger(initialAuthSequence());
     private final Consumer<String> log;
 
     public KerberosClientService(ClientSettings settings, Consumer<String> log) {
@@ -68,6 +69,15 @@ public final class KerberosClientService {
 
     public void clearSessionState() {
         session.clear();
+        bumpAuthSequenceFloor();
+    }
+
+    private static int initialAuthSequence() {
+        return (int) (System.currentTimeMillis() / 1000);
+    }
+
+    private void bumpAuthSequenceFloor() {
+        authSequence.updateAndGet(cur -> Math.max(cur, initialAuthSequence()));
     }
 
     private static JsonObject decryptEncPartToJson(String encPartBase64, byte[] sessionKey)
@@ -160,6 +170,7 @@ public final class KerberosClientService {
             session.setUserLevel(userLevel);
             session.setTgtExpireAtMillis(System.currentTimeMillis() + lifetimeSec * 1000L);
             log.accept("AS_REP OK，已解密 encPart，Kc_tgs 已缓存");
+            bumpAuthSequenceFloor();
             return true;
         } catch (GeneralSecurityException e) {
             log.accept("AS encPart 解密失败: " + e.getMessage());
@@ -263,6 +274,7 @@ public final class KerberosClientService {
             session.setKcV(kv);
             session.setStExpireAtMillis(System.currentTimeMillis() + lifetimeSec * 1000L);
             log.accept("TGS_REP OK，已解密 encPart，Kc_v 与 ST 已缓存");
+            bumpAuthSequenceFloor();
             return true;
         } catch (GeneralSecurityException e) {
             log.accept("TGS encPart 解密失败: " + e.getMessage());
@@ -316,6 +328,43 @@ public final class KerberosClientService {
         return executeApOnce(keyword, levelFilter, internalNetwork, action);
     }
 
+    public ApExchangeResult sendApRequestWithResource(int resourceId, String resourceHint,
+            boolean internalNetwork, int action) throws IOException {
+        if (settings.mockEnabled()) {
+            log.accept("AP_REQ skipped (client.mock.enabled=true)");
+            ApResponsePayload payload = new ApResponsePayload(
+                    StatusCodes.SUCCESS,
+                    "（mock）未发送 AP_REQ",
+                    session.sessionUserId(),
+                    session.userLevel(),
+                    "INTERNAL",
+                    action,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    BusinessResultPayload.empty("mock", "Mock 模式")
+            );
+            return new ApExchangeResult(true, payload, formatPayloadForUi(payload), StatusCodes.SUCCESS);
+        }
+        if (session.ticketSt() == null || session.kcV() == null) {
+            throw new IOException("无有效 TGS 会话（请先成功获取 ST）");
+        }
+        BusinessRequest business = new BusinessRequest(resourceId, action, resourceHint, null);
+        ApExchangeResult first = executeApOnce(business, internalNetwork);
+        if (first.success() || first.statusCode() != StatusCodes.ERR_TICKET_EXPIRED || !settings.stAutoRenew()) {
+            return first;
+        }
+        log.accept("ST 已过期(status=202)，尝试自动续期 TGS");
+        if (!sendTgsRequest(internalNetwork)) {
+            return first;
+        }
+        log.accept("ST 续期成功，重试 AP_REQ");
+        return executeApOnce(business, internalNetwork);
+    }
+
     private ApExchangeResult executeApOnce(String keyword, Integer levelFilter, boolean internalNetwork, int action)
             throws IOException {
         String k = keyword == null ? "" : keyword.trim();
@@ -332,41 +381,68 @@ public final class KerberosClientService {
                 && !"3001".equals(k)
                 && !"3002".equals(k)) ? k : null;
         int actionCode = action > 0 ? action : 1;
-        BusinessRequest business = new BusinessRequest(resourceId, actionCode, hint, levelFilter);
+        return executeApOnce(new BusinessRequest(resourceId, actionCode, hint, levelFilter), internalNetwork);
+    }
 
-        final int authSeq = authSequence.getAndIncrement();
-        final String authEncB64;
-        final String businessEncB64;
+    private ApExchangeResult executeApOnce(BusinessRequest business, boolean internalNetwork) throws IOException {
+        int s = seq.getAndIncrement();
+        log.accept("AP_REQ -> Library " + settings.libraryHost() + ":" + settings.libraryPort() + " seq=" + s
+                + " business=" + business);
+
+        int retryMax = settings.retryMax();
+        List<Long> delays = settings.retryDelaysMs();
+        IOException last = null;
+        for (int attempt = 0; attempt <= retryMax; attempt++) {
+            try {
+                byte[] frame = buildApRequestFrame(business, internalNetwork, s);
+                byte[] raw = tcp.sendOnce(settings.libraryHost(), settings.libraryPort(), frame, s);
+                byte[] jsonBytes = PacketCodec.verifyAndExtractPayload(raw, settings.protocolKey());
+                String json = new String(jsonBytes, StandardCharsets.UTF_8);
+                log.accept("AP_REP raw JSON length=" + json.length());
+                return parseApRep(json);
+            } catch (IOException e) {
+                last = e;
+                if (attempt < retryMax) {
+                    long sleepMs = delays.get(Math.min(attempt, delays.size() - 1));
+                    log.accept("AP_REQ 网络重试 " + (attempt + 1) + "/" + retryMax + "（新 Authenticator 序号）");
+                    try {
+                        Thread.sleep(sleepMs);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("AP 重试被中断 seq=" + s, ie);
+                    }
+                }
+            }
+        }
+        if (last != null) {
+            throw last;
+        }
+        throw new IOException("AP 未发送 seq=" + s);
+    }
+
+    private byte[] buildApRequestFrame(BusinessRequest business, boolean internalNetwork, int wireSeq)
+            throws IOException {
+        int authSeq = authSequence.getAndIncrement();
         try {
-            authEncB64 = buildAuthenticatorBase64(session.sessionUserId(), session.kcV(), authSeq);
-            businessEncB64 = SessionCrypto.sealToBase64(GSON.toJson(business).getBytes(StandardCharsets.UTF_8),
-                    session.kcV());
+            String authEncB64 = buildAuthenticatorBase64(session.sessionUserId(), session.kcV(), authSeq);
+            String businessEncB64 = SessionCrypto.sealToBase64(
+                    GSON.toJson(business).getBytes(StandardCharsets.UTF_8), session.kcV());
+            session.setWireApAuthenticatorB64(authEncB64);
+            session.setWireApBusinessPayloadB64(businessEncB64);
+            ApRequestPayload body = new ApRequestPayload(session.ticketSt(), authEncB64, businessEncB64);
+            byte[] payload = body.toJsonBytes();
+            return PacketCodec.buildFrame(
+                    ProtocolConstants.HEADER_LENGTH + payload.length,
+                    ProtocolConstants.MSG_AP_REQ,
+                    PacketCodec.flags(!internalNetwork),
+                    PacketCodec.algoDefault(),
+                    wireSeq,
+                    payload,
+                    settings.protocolKey()
+            );
         } catch (GeneralSecurityException e) {
             throw new IOException("AP 加密失败", e);
         }
-        session.setWireApAuthenticatorB64(authEncB64);
-        session.setWireApBusinessPayloadB64(businessEncB64);
-
-        ApRequestPayload body = new ApRequestPayload(session.ticketSt(), authEncB64, businessEncB64);
-        byte[] payload = body.toJsonBytes();
-        int s = seq.getAndIncrement();
-        byte[] frame = PacketCodec.buildFrame(
-                ProtocolConstants.HEADER_LENGTH + payload.length,
-                ProtocolConstants.MSG_AP_REQ,
-                PacketCodec.flags(!internalNetwork),
-                PacketCodec.algoDefault(),
-                s,
-                payload,
-                settings.protocolKey()
-        );
-
-        log.accept("AP_REQ -> Library " + settings.libraryHost() + ":" + settings.libraryPort() + " seq=" + s
-                + " business=" + business);
-        byte[] raw = tcp.sendAndReceive(settings.libraryHost(), settings.libraryPort(), frame, s);
-        byte[] jsonBytes = PacketCodec.verifyAndExtractPayload(raw, settings.protocolKey());
-        String json = new String(jsonBytes, StandardCharsets.UTF_8);
-        log.accept("AP_REP raw JSON length=" + json.length());
-        return parseApRep(json);
     }
 
     private ApExchangeResult parseApRep(String json) {

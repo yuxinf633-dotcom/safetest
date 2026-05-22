@@ -87,7 +87,7 @@ public final class LibraryBusinessService {
             case ActionCodes.BORROW_APPLY -> borrowApply(userId, bookOpt.get());
             case ActionCodes.RESERVE -> reserve(userId, bookOpt.get());
             case ActionCodes.RENEW -> renew(userId, bookId);
-            case ActionCodes.RETURN_AUDIT -> returnAudit(level, userId, bookId);
+            case ActionCodes.RETURN_AUDIT -> returnAudit(level, userId, bookId, req.resourceHint());
             case ActionCodes.SHELF_MANAGE -> shelfManage(bookId, req.resourceHint());
             case ActionCodes.USER_ADMIN -> userAdmin(level, userId, req);
             case ActionCodes.AUDIT_LOG -> auditLog(level);
@@ -150,28 +150,40 @@ public final class LibraryBusinessService {
         return fail(StatusCodes.ERR_BAD_REQUEST, "没有可续借的在借记录");
     }
 
-    private BusinessOutcome returnAudit(int userLevel, String librarianId, int bookId) {
+    private BusinessOutcome returnAudit(int userLevel, String librarianId, int bookId, String hint) {
         if (userLevel < 2) {
             return fail(StatusCodes.ERR_LEVEL_DENIED, "需要馆员权限");
         }
+        String h = hint == null ? "" : hint.trim().toLowerCase();
+        boolean listOnly = "list".equals(h) || "pending".equals(h);
+        boolean doReturn = h.contains("return");
+
         List<String> lines = new ArrayList<>();
         List<BorrowOrderEntity> pending = borrows.listPending();
-        for (BorrowOrderEntity o : pending) {
-            if (bookId > 0 && o.bookId() != bookId) {
-                continue;
-            }
-            if (borrows.approve(o.orderId(), librarianId, 14)) {
-                books.updateShelf(o.bookId(), 1, -1);
-                lines.add("已批准 #" + o.orderId() + " user=" + o.userId() + " book=" + o.bookId());
-            }
-        }
-        if (bookId > 0 && borrows.markReturnedForBook(bookId)) {
-            books.updateShelf(bookId, 1, 1);
-            lines.add("已登记归还 book=" + bookId);
-        }
-        if (lines.isEmpty()) {
+        if (!listOnly) {
             for (BorrowOrderEntity o : pending) {
+                if (bookId > 0 && o.bookId() != bookId) {
+                    continue;
+                }
+                if (borrows.approve(o.orderId(), librarianId, 14)) {
+                    books.updateShelf(o.bookId(), 1, -1);
+                    lines.add("已批准 #" + o.orderId() + " user=" + o.userId() + " book=" + o.bookId());
+                }
+            }
+            if (doReturn && bookId > 0 && borrows.markReturnedForBook(bookId)) {
+                books.updateShelf(bookId, 1, 1);
+                lines.add("已登记归还 book=" + bookId);
+            }
+        }
+        if (listOnly || lines.isEmpty()) {
+            for (BorrowOrderEntity o : pending) {
+                if (bookId > 0 && o.bookId() != bookId) {
+                    continue;
+                }
                 lines.add("待审核 #" + o.orderId() + " user=" + o.userId() + " book=" + o.bookId());
+            }
+            if (lines.isEmpty()) {
+                lines.add("（当前无待审核借阅单）");
             }
         }
         return new BusinessOutcome(

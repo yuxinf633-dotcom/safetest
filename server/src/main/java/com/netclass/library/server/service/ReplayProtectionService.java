@@ -18,6 +18,8 @@ public final class ReplayProtectionService {
 
     private final ConcurrentHashMap<String, Integer> maxSeqByClient = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> lastSeenMillis = new ConcurrentHashMap<>();
+    /** 新 ST（issuedAt 变化）时重置该用户的 sequence 窗口。 */
+    private final ConcurrentHashMap<String, Long> stIssuedAtByClient = new ConcurrentHashMap<>();
 
     public static ReplayProtectionService global() {
         if (DAEMON_STARTED.compareAndSet(false, true)) {
@@ -26,8 +28,13 @@ public final class ReplayProtectionService {
         return GLOBAL;
     }
 
-    public synchronized void verify(AuthenticatorDto authenticator) throws ApSecurityException {
+    public synchronized void verify(AuthenticatorDto authenticator, long stIssuedAtMillis) throws ApSecurityException {
         String clientId = authenticator.clientId();
+        Long knownSt = stIssuedAtByClient.get(clientId);
+        if (knownSt == null || knownSt != stIssuedAtMillis) {
+            maxSeqByClient.remove(clientId);
+            stIssuedAtByClient.put(clientId, stIssuedAtMillis);
+        }
         Integer previous = maxSeqByClient.get(clientId);
         if (previous != null && authenticator.sequence() <= previous) {
             throw new ApSecurityException(StatusCodes.ERR_REPLAY_DETECTED, "Authenticator sequence replay detected");
@@ -48,6 +55,7 @@ public final class ReplayProtectionService {
                 if (now - seenAt > entryTtlMs) {
                     lastSeenMillis.remove(clientId);
                     maxSeqByClient.remove(clientId);
+                    stIssuedAtByClient.remove(clientId);
                 }
             });
         }, periodMs, periodMs, TimeUnit.MILLISECONDS);

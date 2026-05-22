@@ -12,8 +12,12 @@ public final class UiTheme {
     public static final Color ACCENT_SOFT = new Color(232, 240, 255);
     public static final Color PAGE_BG = new Color(245, 247, 252);
     public static final Color PANEL_LINE = new Color(210, 218, 232);
-    public static final Font TITLE_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 13);
-    public static final Font UI_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 13);
+    public static final Font TITLE_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 15);
+    public static final Font UI_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 15);
+    public static final Font SECTION_TITLE_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 17);
+    public static final Font HOME_TITLE_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 26);
+    public static final Font HOME_SUBTITLE_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 16);
+    public static final Font HOME_BODY_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 16);
 
     private UiTheme() {
     }
@@ -33,7 +37,7 @@ public final class UiTheme {
         ta.setEditable(false);
         ta.setLineWrap(true);
         ta.setWrapStyleWord(true);
-        ta.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        ta.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 14));
         ta.setBackground(new Color(252, 253, 255));
         ta.setMargin(new Insets(6, 8, 6, 8));
     }

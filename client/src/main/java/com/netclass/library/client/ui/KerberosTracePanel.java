@@ -1,6 +1,7 @@
 package com.netclass.library.client.ui;
 
 import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 
@@ -12,6 +13,9 @@ public final class KerberosTracePanel extends JPanel {
         void runTgs();
 
         void runAp();
+
+        /** 刷新并展示已缓存的协议密文（不发送 AS/TGS/AP）。 */
+        void viewCipher();
     }
 
     private final DefaultListModel<String> stepModel = new DefaultListModel<>();
@@ -106,9 +110,13 @@ public final class KerberosTracePanel extends JPanel {
         tgsBtn.addActionListener(e -> actions.runTgs());
         JButton apBtn = new JButton("AP");
         apBtn.addActionListener(e -> actions.runAp());
+        JButton cipherBtn = new JButton("查看密文");
+        UiTheme.stylePrimary(cipherBtn);
+        cipherBtn.addActionListener(e -> actions.viewCipher());
         manual.add(asBtn);
         manual.add(tgsBtn);
         manual.add(apBtn);
+        manual.add(cipherBtn);
         top.add(manual, BorderLayout.SOUTH);
         return top;
     }
@@ -134,5 +142,46 @@ public final class KerberosTracePanel extends JPanel {
         logArea.setBorder(BorderFactory.createTitledBorder("联调日志"));
         right.add(new JScrollPane(logArea), BorderLayout.CENTER);
         return right;
+    }
+
+    /**
+     * 大窗口展示密文（课堂演示用）；仅显示传入文本，不触发网络。
+     */
+    public static void showCipherDialog(Window owner, String cipherText) {
+        JDialog dialog = new JDialog(owner, "协议密文展示（DES / Base64）", Dialog.ModalityType.MODELESS);
+        dialog.setLayout(new BorderLayout(10, 10));
+        dialog.getContentPane().setBackground(Color.WHITE);
+        ((JComponent) dialog.getContentPane()).setBorder(new EmptyBorder(12, 14, 14, 14));
+
+        JLabel hint = new JLabel("<html>下列为 AS/TGS/AP 过程中已缓存的线路上密文。"
+                + " 请先完成登录与 TGS/AP 后再查看；本窗口不会发送任何网络请求。</html>");
+        hint.setFont(UiTheme.UI_FONT);
+        hint.setForeground(new Color(80, 90, 105));
+        dialog.add(hint, BorderLayout.NORTH);
+
+        JTextArea area = new JTextArea(cipherText == null ? "" : cipherText);
+        area.setEditable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 14));
+        area.setBackground(new Color(252, 253, 255));
+        area.setMargin(new Insets(10, 12, 10, 12));
+        area.setCaretPosition(0);
+        JScrollPane scroll = new JScrollPane(area);
+        scroll.setBorder(BorderFactory.createTitledBorder("密文内容"));
+        dialog.add(scroll, BorderLayout.CENTER);
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        actions.setOpaque(false);
+        JButton closeBtn = new JButton("关闭");
+        closeBtn.addActionListener(e -> dialog.setVisible(false));
+        actions.add(closeBtn);
+        dialog.add(actions, BorderLayout.SOUTH);
+
+        dialog.setSize(920, 680);
+        dialog.setMinimumSize(new Dimension(640, 420));
+        dialog.setLocationRelativeTo(owner);
+        dialog.setVisible(true);
+        dialog.toFront();
     }
 }

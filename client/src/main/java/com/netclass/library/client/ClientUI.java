@@ -6,7 +6,9 @@ import com.netclass.library.client.service.KerberosClientService;
 import com.netclass.library.client.ui.BusinessPanel;
 import com.netclass.library.client.ui.HomePanel;
 import com.netclass.library.client.ui.KerberosTracePanel;
+import com.netclass.library.client.ui.LibraryManagePanel;
 import com.netclass.library.client.ui.LoginPanel;
+import com.netclass.library.client.ui.StaffWorkbenchPanel;
 import com.netclass.library.client.ui.RegisterDialog;
 import com.netclass.library.client.ui.UiTheme;
 import com.netclass.library.common.ActionCodes;
@@ -32,10 +34,7 @@ public class ClientUI extends JFrame {
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private static final String MOD_HOME = "HOME";
-    private static final String MOD_QUERY = "QUERY";
-    private static final String MOD_BORROW = "BORROW";
-    private static final String MOD_RESERVE = "RESERVE";
-    private static final String MOD_RENEW = "RENEW";
+    private static final String MOD_LIBRARY = "LIBRARY";
     private static final String MOD_STAFF = "STAFF";
     private static final String MOD_ADMIN = "ADMIN";
     private static final String MOD_KERBEROS = "KERBEROS";
@@ -55,6 +54,14 @@ public class ClientUI extends JFrame {
     private final KerberosClientService kerberos;
     private final LoginPanel loginPanel;
     private final KerberosTracePanel tracePanel;
+    private final LibraryManagePanel libraryManagePanel;
+    private final StaffWorkbenchPanel staffWorkbenchPanel;
+
+    private enum StaffResultMode {
+        NONE, AUDIT_PANEL, AUDIT_PANEL_DIALOG, SHELF_PANEL_DIALOG
+    }
+
+    private StaffResultMode staffResultMode = StaffResultMode.NONE;
 
     private JButton activeNav;
     private boolean hasTgt;
@@ -75,6 +82,33 @@ public class ClientUI extends JFrame {
                 openRegister();
             }
         });
+        libraryManagePanel = new LibraryManagePanel(this::runBusinessAp);
+        staffWorkbenchPanel = new StaffWorkbenchPanel(new StaffWorkbenchPanel.Actions() {
+            @Override
+            public void refreshPendingList(int bookId) {
+                runStaffAp(ActionCodes.RETURN_AUDIT, bookId, "list", StaffResultMode.AUDIT_PANEL);
+            }
+
+            @Override
+            public void approvePending(int bookId) {
+                runStaffAp(ActionCodes.RETURN_AUDIT, bookId, null, StaffResultMode.AUDIT_PANEL_DIALOG);
+            }
+
+            @Override
+            public void registerReturn(int bookId) {
+                runStaffAp(ActionCodes.RETURN_AUDIT, bookId, "return", StaffResultMode.AUDIT_PANEL_DIALOG);
+            }
+
+            @Override
+            public void shelfOn(int bookId) {
+                runStaffAp(ActionCodes.SHELF_MANAGE, bookId, "on", StaffResultMode.SHELF_PANEL_DIALOG);
+            }
+
+            @Override
+            public void shelfOff(int bookId) {
+                runStaffAp(ActionCodes.SHELF_MANAGE, bookId, "off", StaffResultMode.SHELF_PANEL_DIALOG);
+            }
+        });
         tracePanel = new KerberosTracePanel(new KerberosTracePanel.Actions() {
             @Override
             public void runAs() {
@@ -89,6 +123,12 @@ public class ClientUI extends JFrame {
             @Override
             public void runAp() {
                 runApReq(ActionCodes.QUERY);
+            }
+
+            @Override
+            public void viewCipher() {
+                refreshCipherTextPanel();
+                KerberosTracePanel.showCipherDialog(ClientUI.this, kerberos.formatCipherTextSummary());
             }
         });
 
@@ -136,7 +176,7 @@ public class ClientUI extends JFrame {
                 new EmptyBorder(10, 16, 10, 16)));
 
         JLabel title = new JLabel("图书馆管理系统");
-        title.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 18));
+        title.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 20));
         JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         left.setOpaque(false);
         left.add(title);
@@ -146,6 +186,7 @@ public class ClientUI extends JFrame {
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         right.setOpaque(false);
+        statusBar.setFont(UiTheme.UI_FONT);
         right.add(statusBar);
         JButton logout = new JButton("退出登录");
         UiTheme.stylePrimary(logout);
@@ -164,13 +205,10 @@ public class ClientUI extends JFrame {
         navPanel.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(UiTheme.PANEL_LINE),
                 new EmptyBorder(8, 6, 8, 6)));
-        navPanel.setPreferredSize(new Dimension(172, 0));
+        navPanel.setPreferredSize(new Dimension(188, 0));
 
         addNav("首页", MOD_HOME, 1);
-        addNav("图书查询", MOD_QUERY, 1);
-        addNav("借阅申请", MOD_BORROW, 1);
-        addNav("预约图书", MOD_RESERVE, 1);
-        addNav("续借", MOD_RENEW, 1);
+        addNav("图书管理", MOD_LIBRARY, 1);
         addNav("馆员工作台", MOD_STAFF, 2);
         addNav("系统管理", MOD_ADMIN, 3);
         navPanel.add(Box.createVerticalGlue());
@@ -181,7 +219,8 @@ public class ClientUI extends JFrame {
     private void addNav(String text, String module, int minLevel) {
         JButton b = new JButton(text);
         b.setAlignmentX(Component.LEFT_ALIGNMENT);
-        b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+        b.setFont(UiTheme.UI_FONT);
+        b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
         b.setHorizontalAlignment(SwingConstants.LEFT);
         b.setBorderPainted(false);
         b.setFocusPainted(false);
@@ -225,7 +264,7 @@ public class ClientUI extends JFrame {
     private JPanel buildModuleContentShell() {
         JPanel shell = new JPanel(new BorderLayout(8, 8));
         shell.setOpaque(false);
-        moduleTitleLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 16));
+        moduleTitleLabel.setFont(UiTheme.SECTION_TITLE_FONT);
         moduleTitleLabel.setBorder(new EmptyBorder(4, 8, 0, 8));
         shell.add(moduleTitleLabel, BorderLayout.NORTH);
         modulePanel.setOpaque(true);
@@ -236,53 +275,11 @@ public class ClientUI extends JFrame {
     }
 
     private void buildModulePanels() {
-        modulePanel.add(new HomePanel(this::navigate, quickModules()), MOD_HOME);
-        modulePanel.add(queryPanel(), MOD_QUERY);
-        modulePanel.add(new BusinessPanel("借阅申请", "选择图书 ID 后提交借阅申请（action=3）",
-                ActionCodes.BORROW_APPLY, "", false, this::runBusinessAp), MOD_BORROW);
-        modulePanel.add(new BusinessPanel("预约图书", "预约所选图书（action=4）",
-                ActionCodes.RESERVE, "", false, this::runBusinessAp), MOD_RESERVE);
-        modulePanel.add(new BusinessPanel("续借", "对当前在借图书续借 7 天（action=5）",
-                ActionCodes.RENEW, "", false, this::runBusinessAp), MOD_RENEW);
-        modulePanel.add(staffPanel(), MOD_STAFF);
+        modulePanel.add(new HomePanel(), MOD_HOME);
+        modulePanel.add(libraryManagePanel, MOD_LIBRARY);
+        modulePanel.add(staffWorkbenchPanel, MOD_STAFF);
         modulePanel.add(adminPanel(), MOD_ADMIN);
         modulePanel.add(tracePanel, MOD_KERBEROS);
-    }
-
-    private Map<String, String> quickModules() {
-        Map<String, String> modules = new LinkedHashMap<>();
-        modules.put("图书查询", MOD_QUERY);
-        modules.put("借阅申请", MOD_BORROW);
-        modules.put("预约", MOD_RESERVE);
-        modules.put("Kerberos / TGS", MOD_KERBEROS);
-        modules.put("馆员工作台", MOD_STAFF);
-        modules.put("系统管理", MOD_ADMIN);
-        return modules;
-    }
-
-    private JPanel queryPanel() {
-        JPanel p = new JPanel(new BorderLayout(10, 10));
-        p.setBackground(Color.WHITE);
-        p.setBorder(new EmptyBorder(16, 20, 16, 20));
-        JLabel desc = new JLabel("<html><b>查询与电子资源</b><br/>"
-                + "支持 action=1 查询、action=2 电子资源下载。所有业务请求都需要先持有 ST。</html>");
-        desc.setForeground(new Color(70, 80, 95));
-        p.add(desc, BorderLayout.NORTH);
-        p.add(new BusinessPanel("", "", ActionCodes.QUERY, "", true, this::runBusinessAp), BorderLayout.CENTER);
-        return p;
-    }
-
-    private JPanel staffPanel() {
-        JPanel wrap = new JPanel(new GridLayout(2, 1, 0, 10));
-        wrap.setBackground(Color.WHITE);
-        wrap.setBorder(new EmptyBorder(12, 16, 12, 16));
-        wrap.add(new BusinessPanel("借还审核",
-                "审核待读者借阅；在关键字填写 return 可登记归还（action=6）。",
-                ActionCodes.RETURN_AUDIT, "return", false, this::runBusinessAp));
-        wrap.add(new BusinessPanel("上下架管理",
-                "关键字填写 off 表示下架；其他内容表示上架或查看库存（action=7）。",
-                ActionCodes.SHELF_MANAGE, "off", false, this::runBusinessAp));
-        return wrap;
     }
 
     private JPanel adminPanel() {
@@ -368,7 +365,16 @@ public class ClientUI extends JFrame {
             protected void done() {
                 try {
                     ApResult r = get();
-                    tracePanel.setResult(r.displayText() == null ? "" : r.displayText());
+                    String text = r.displayText() == null ? "" : r.displayText();
+                    tracePanel.setResult(text);
+                    if (action == ActionCodes.QUERY) {
+                        libraryManagePanel.setQueryResult(text);
+                    } else if (action == ActionCodes.BORROW_APPLY
+                            || action == ActionCodes.RESERVE
+                            || action == ActionCodes.RENEW) {
+                        showLibraryOpDialog(action, r);
+                    }
+                    applyStaffResult(r);
                     if (r.success()) {
                         tracePanel.setStepStatus(4, "成功");
                         tracePanel.setStepStatus(5, "成功");
@@ -379,6 +385,82 @@ public class ClientUI extends JFrame {
                 }
             }
         }.execute();
+    }
+
+    private void runStaffAp(int action, int bookId, String hint, StaffResultMode mode) {
+        if (!ensureSt()) {
+            return;
+        }
+        staffResultMode = mode;
+        appendKerberosLog("馆员 AP action=" + action + " bookId=" + bookId
+                + (hint == null ? "" : " hint=" + hint));
+        new SwingWorker<ApResult, Void>() {
+            @Override
+            protected ApResult doInBackground() {
+                return onApReqWithResource(bookId, hint, action);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    ApResult r = get();
+                    String text = r.displayText() == null ? "" : r.displayText();
+                    tracePanel.setResult(text);
+                    applyStaffResult(r);
+                    if (r.success()) {
+                        tracePanel.setStepStatus(4, "成功");
+                        tracePanel.setStepStatus(5, "成功");
+                    }
+                    refreshCipherTextPanel();
+                } catch (Exception e) {
+                    tracePanel.setResult("错误: " + e.getMessage());
+                } finally {
+                    staffResultMode = StaffResultMode.NONE;
+                }
+            }
+        }.execute();
+    }
+
+    private void applyStaffResult(ApResult r) {
+        String text = r.displayText() == null ? "" : r.displayText();
+        switch (staffResultMode) {
+            case AUDIT_PANEL -> staffWorkbenchPanel.setAuditResult(text);
+            case AUDIT_PANEL_DIALOG -> {
+                staffWorkbenchPanel.setAuditResult(text);
+                showLibraryOpDialog(ActionCodes.RETURN_AUDIT, r);
+            }
+            case SHELF_PANEL_DIALOG -> {
+                staffWorkbenchPanel.setShelfResult(text);
+                showLibraryOpDialog(ActionCodes.SHELF_MANAGE, r);
+            }
+            default -> {
+            }
+        }
+    }
+
+    private ApResult onApReqWithResource(int resourceId, String resourceHint, int action) {
+        try {
+            KerberosClientService.ApExchangeResult result =
+                    kerberos.sendApRequestWithResource(resourceId, resourceHint, true, action);
+            return new ApResult(result.success(), result.payload(), result.displayText());
+        } catch (Exception e) {
+            String msg = e.getMessage();
+            if (msg == null || msg.isBlank()) {
+                msg = "无响应（可能超时或服务端防重放静默丢弃，请退出重登并重新 TGS 后再试）";
+            }
+            return new ApResult(false, null, "访问失败: " + msg);
+        }
+    }
+
+    private void showLibraryOpDialog(int action, ApResult r) {
+        String op = ActionCodes.label(action);
+        String msg = r.displayText();
+        if (msg == null || msg.isBlank()) {
+            msg = r.success() ? op + "已完成。" : op + "未成功，请查看 Kerberos 日志。";
+        }
+        JOptionPane.showMessageDialog(this, msg,
+                r.success() ? op + " — 成功" : op + " — 失败",
+                r.success() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.ERROR_MESSAGE);
     }
 
     private String normalizeKeyword(int action, String resourceId, String rawKeyword, String adminCommand) {
@@ -524,7 +606,11 @@ public class ClientUI extends JFrame {
                     kerberos.sendApRequest(keyword, levelFilter, true, action);
             return new ApResult(r.success(), r.payload(), r.displayText());
         } catch (Exception e) {
-            return new ApResult(false, null, "访问失败: " + e.getMessage());
+            String msg = e.getMessage();
+            if (msg == null || msg.isBlank()) {
+                msg = "无响应（可能超时或服务端防重放静默丢弃，请退出重登并重新 TGS 后再试）";
+            }
+            return new ApResult(false, null, "访问失败: " + msg);
         }
     }
 

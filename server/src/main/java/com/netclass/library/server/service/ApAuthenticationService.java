@@ -39,7 +39,7 @@ public final class ApAuthenticationService {
 
         DecryptedTicket ticket = parseTicket(root.get("ticketSt").getAsString());
         AuthenticatorDto auth = parseAuthenticator(root.get("authenticator").getAsString(), ticket);
-        replayProtection.verify(auth);
+        replayProtection.verify(auth, ticket.issuedAt());
         BusinessRequest business = parseBusiness(root.get("businessPayload").getAsString(), ticket.sessionKey());
         return new ApAuthContext(ticket, business);
     }

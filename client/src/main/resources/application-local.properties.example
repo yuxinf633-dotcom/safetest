@@ -1,6 +1,19 @@
-# Copy to application-local.properties (ignored by git).
-# Same-machine: KDC + Library stub + Client
+# 复制为 application-local.properties（已被 git 忽略，仅本机生效）
+#
+# 三机联调（与设计说明书 2.2.2 一致）：
+#   王楠 Client     （本机）— 只跑 client，填下面两个队友 IP
+#   刘紫妍 KDC      192.168.234.224 — 跑 kdc，监听 0.0.0.0:8888
+#   冯宇欣 Server   192.168.234.1   — 跑 server，监听 0.0.0.0:9999
+#
+# 若实验室 IP 不同，只改下面两行，三端 protocol.key.hex 必须一致。
+
+kdc.host=192.168.234.224
+library.host=192.168.234.1
+kdc.port=8888
+library.port=9999
+
+network.drop.probability=0.0
+
+# 单机本机联调时再改为：
 # kdc.host=127.0.0.1
 # library.host=127.0.0.1
-# kdc.port=8888
-# library.port=9999

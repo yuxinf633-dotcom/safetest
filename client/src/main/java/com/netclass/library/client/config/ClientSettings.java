@@ -73,9 +73,9 @@ public final class ClientSettings {
         long delayMs = Long.parseLong(p.getProperty("network.extra.delay.ms", "0"));
 
         return new ClientSettings(
-                p.getProperty("kdc.host", "192.168.1.102"),
+                p.getProperty("kdc.host", "192.168.234.224"),
                 Integer.parseInt(p.getProperty("kdc.port", "8888")),
-                p.getProperty("library.host", "192.168.1.103"),
+                p.getProperty("library.host", "192.168.234.1"),
                 Integer.parseInt(p.getProperty("library.port", "9999")),
                 Integer.parseInt(p.getProperty("connect.timeout.ms", "3000")),
                 Integer.parseInt(p.getProperty("read.timeout.ms", "3000")),
