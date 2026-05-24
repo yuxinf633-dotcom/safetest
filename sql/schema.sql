@@ -112,6 +112,8 @@ CREATE TABLE IF NOT EXISTS lib_borrow_order (
   updated_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (order_id),
   KEY idx_borrow_user (user_id, status),
+  KEY idx_borrow_user_book_status (user_id, book_id, status),
+  KEY idx_borrow_status (status),
   KEY idx_borrow_book (book_id),
   CONSTRAINT fk_borrow_book FOREIGN KEY (book_id) REFERENCES lib_book(book_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

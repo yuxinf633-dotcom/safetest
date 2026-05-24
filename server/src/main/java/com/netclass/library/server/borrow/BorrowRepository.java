@@ -38,7 +38,8 @@ public interface BorrowRepository {
 
     static BorrowRepository create(LibrarySettings settings) {
         if (settings.jdbcUrl() != null && !settings.jdbcUrl().isBlank()) {
-            return new JdbcBorrowRepository(new JdbcSupport(settings.jdbcUrl(), settings.jdbcUser(), settings.jdbcPassword()));
+            return new JdbcBorrowRepository(JdbcSupport.getOrCreate(
+                    settings.jdbcUrl(), settings.jdbcUser(), settings.jdbcPassword()));
         }
         return new InMemoryBorrowRepository();
     }

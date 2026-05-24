@@ -9,7 +9,8 @@ public interface RevocationRepository {
 
     static RevocationRepository create(LibrarySettings settings) {
         if (settings.jdbcUrl() != null && !settings.jdbcUrl().isBlank()) {
-            return new JdbcRevocationRepository(new JdbcSupport(settings.jdbcUrl(), settings.jdbcUser(), settings.jdbcPassword()));
+            return new JdbcRevocationRepository(JdbcSupport.getOrCreate(
+                    settings.jdbcUrl(), settings.jdbcUser(), settings.jdbcPassword()));
         }
         return InMemoryRevocationRepository.instance();
     }

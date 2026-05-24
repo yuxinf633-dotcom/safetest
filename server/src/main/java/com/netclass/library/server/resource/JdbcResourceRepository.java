@@ -1,27 +1,24 @@
 package com.netclass.library.server.resource;
 
+import com.netclass.library.server.db.JdbcSupport;
+
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 
 public final class JdbcResourceRepository implements ResourceRepository {
 
-    private final String jdbcUrl;
-    private final String user;
-    private final String password;
+    private final JdbcSupport jdbc;
 
-    public JdbcResourceRepository(String jdbcUrl, String user, String password) {
-        this.jdbcUrl = jdbcUrl;
-        this.user = user == null ? "" : user;
-        this.password = password == null ? "" : password;
+    public JdbcResourceRepository(JdbcSupport jdbc) {
+        this.jdbc = jdbc;
     }
 
     @Override
     public ResourceEntity findById(int resourceId) {
         String sql = "SELECT res_id, res_name, req_level, biz_action_code, storage_path, summary_text "
                 + "FROM lib_resource_catalog WHERE res_id = ?";
-        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+        try (Connection c = jdbc.open();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, resourceId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -40,7 +37,7 @@ public final class JdbcResourceRepository implements ResourceRepository {
     public ResourceEntity findByHint(String hint, Integer levelFilter) {
         String sql = "SELECT res_id, res_name, req_level, biz_action_code, storage_path, summary_text "
                 + "FROM lib_resource_catalog";
-        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+        try (Connection c = jdbc.open();
              PreparedStatement ps = c.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             String normalized = hint == null ? "" : hint.trim().toLowerCase();

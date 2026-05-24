@@ -13,7 +13,6 @@ import com.netclass.library.server.borrow.BorrowOrderEntity;
 import com.netclass.library.server.borrow.BorrowRepository;
 import com.netclass.library.server.config.LibrarySettings;
 import com.netclass.library.server.reservation.ReservationRepository;
-import com.netclass.library.server.security.RevocationRepository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -46,14 +45,12 @@ public final class LibraryBusinessService {
     private final BorrowRepository borrows;
     private final ReservationRepository reservations;
     private final AuditRepository audit;
-    private final RevocationRepository revocations;
 
     public LibraryBusinessService(LibrarySettings settings) {
         this.books = BookRepository.create(settings);
         this.borrows = BorrowRepository.create(settings);
         this.reservations = ReservationRepository.create(settings);
         this.audit = AuditRepository.create(settings);
-        this.revocations = RevocationRepository.create(settings);
     }
 
     public BusinessOutcome dispatch(DecryptedTicket ticket, BusinessRequest req, boolean externalNetwork) {
@@ -61,10 +58,6 @@ public final class LibraryBusinessService {
         String userId = ticket.clientId();
         int level = ticket.userLevel();
 
-        if (revocations.isTicketRevoked(userId, ticket.issuedAt())) {
-            return finish(userId, action, externalNetwork, req.resourceId(),
-                    fail(StatusCodes.ERR_TICKET_EXPIRED, "账号已被强制下线，当前票据已失效"));
-        }
         if (!PermissionMatrix.isActionAllowed(level, action)) {
             return finish(userId, action, externalNetwork, req.resourceId(),
                     fail(StatusCodes.ERR_LEVEL_DENIED, "当前角色无权执行: " + ActionCodes.label(action)));

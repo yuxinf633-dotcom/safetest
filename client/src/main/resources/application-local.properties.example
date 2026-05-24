@@ -12,6 +12,10 @@ library.host=192.168.234.1
 kdc.port=8888
 library.port=9999
 
+# 可选覆盖（默认见 application.properties）
+# connect.timeout.ms=8000
+# read.timeout.ms=15000
+
 network.drop.probability=0.0
 
 # 单机本机联调时再改为：

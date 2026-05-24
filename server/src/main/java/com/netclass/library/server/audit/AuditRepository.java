@@ -13,7 +13,8 @@ public interface AuditRepository {
 
     static AuditRepository create(LibrarySettings settings) {
         if (settings.jdbcUrl() != null && !settings.jdbcUrl().isBlank()) {
-            return new JdbcAuditRepository(new JdbcSupport(settings.jdbcUrl(), settings.jdbcUser(), settings.jdbcPassword()));
+            return new JdbcAuditRepository(JdbcSupport.getOrCreate(
+                    settings.jdbcUrl(), settings.jdbcUser(), settings.jdbcPassword()));
         }
         return new InMemoryAuditRepository();
     }

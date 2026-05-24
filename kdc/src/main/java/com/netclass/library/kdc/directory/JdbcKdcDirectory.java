@@ -1,9 +1,12 @@
 package com.netclass.library.kdc.directory;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -12,21 +15,29 @@ public final class JdbcKdcDirectory implements KdcDirectory {
 
     private static final int MAX_FAILURES = 5;
 
-    private final String jdbcUrl;
-    private final String user;
-    private final String password;
+    private final HikariDataSource dataSource;
 
     public JdbcKdcDirectory(String jdbcUrl, String user, String password) {
-        this.jdbcUrl = jdbcUrl;
-        this.user = user == null ? "" : user;
-        this.password = password == null ? "" : password;
+        HikariConfig config = new HikariConfig();
+        config.setJdbcUrl(jdbcUrl);
+        config.setUsername(user == null ? "" : user);
+        config.setPassword(password == null ? "" : password);
+        config.setMaximumPoolSize(8);
+        config.setMinimumIdle(2);
+        config.setConnectionTimeout(10_000);
+        config.setPoolName("kdc-" + Integer.toHexString(jdbcUrl.hashCode()));
+        this.dataSource = new HikariDataSource(config);
+    }
+
+    private Connection open() throws SQLException {
+        return dataSource.getConnection();
     }
 
     @Override
     public Optional<KdcUserRecord> findUser(String userId) {
         String sql = "SELECT user_id, password_hash, user_level, account_status, failed_login_count "
                 + "FROM kdc_user_credentials WHERE user_id = ?";
-        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+        try (Connection c = open();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, userId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -57,7 +68,7 @@ public final class JdbcKdcDirectory implements KdcDirectory {
         String role = userLevel >= 3 ? "ADMIN" : (userLevel >= 2 ? "LIBRARIAN" : "READER");
         String sql = "INSERT INTO kdc_user_credentials (user_id, password_hash, user_level, role_code, display_name) "
                 + "VALUES (?, ?, ?, ?, ?)";
-        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+        try (Connection c = open();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, userId);
             ps.setString(2, passwordHashHex.toLowerCase());
@@ -80,7 +91,7 @@ public final class JdbcKdcDirectory implements KdcDirectory {
         String lockSql = "UPDATE kdc_user_credentials SET account_status = 0 WHERE user_id = ? AND failed_login_count >= ?";
         String revokeSql = "INSERT INTO kdc_ticket_revocation (user_id, revoked_by, reason) VALUES (?, 'KDC', ?) "
                 + "ON DUPLICATE KEY UPDATE revoked_by=VALUES(revoked_by), reason=VALUES(reason), revoked_at=NOW()";
-        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password)) {
+        try (Connection c = open()) {
             try (PreparedStatement ps = c.prepareStatement(logSql)) {
                 ps.setString(1, userId);
                 ps.setString(2, failureType);
@@ -111,7 +122,7 @@ public final class JdbcKdcDirectory implements KdcDirectory {
     @Override
     public void clearAuthFailures(String userId) {
         String sql = "UPDATE kdc_user_credentials SET failed_login_count = 0, last_failed_at = NULL WHERE user_id = ?";
-        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+        try (Connection c = open();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, userId);
             ps.executeUpdate();
@@ -123,7 +134,7 @@ public final class JdbcKdcDirectory implements KdcDirectory {
     @Override
     public boolean isTicketRevoked(String userId, long ticketIssuedAtMillis) {
         String sql = "SELECT revoked_at FROM kdc_ticket_revocation WHERE user_id = ? LIMIT 1";
-        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+        try (Connection c = open();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, userId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -142,7 +153,7 @@ public final class JdbcKdcDirectory implements KdcDirectory {
         List<String> out = new ArrayList<>();
         String sql = "SELECT user_id, user_level, role_code, display_name, account_status "
                 + "FROM kdc_user_credentials ORDER BY user_id";
-        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+        try (Connection c = open();
              PreparedStatement ps = c.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
@@ -160,7 +171,7 @@ public final class JdbcKdcDirectory implements KdcDirectory {
     @Override
     public boolean setAccountStatus(String userId, int status) {
         String sql = "UPDATE kdc_user_credentials SET account_status=? WHERE user_id=?";
-        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+        try (Connection c = open();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, status == 1 ? 1 : 0);
             ps.setString(2, userId);
@@ -175,7 +186,7 @@ public final class JdbcKdcDirectory implements KdcDirectory {
     public boolean revokeTickets(String userId, String adminId, String reason) {
         String sql = "INSERT INTO kdc_ticket_revocation (user_id, revoked_by, reason) VALUES (?, ?, ?) "
                 + "ON DUPLICATE KEY UPDATE revoked_by=VALUES(revoked_by), reason=VALUES(reason), revoked_at=NOW()";
-        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+        try (Connection c = open();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, userId);
             ps.setString(2, adminId);
@@ -190,7 +201,7 @@ public final class JdbcKdcDirectory implements KdcDirectory {
     @Override
     public boolean clearTicketRevocation(String userId) {
         String sql = "DELETE FROM kdc_ticket_revocation WHERE user_id = ?";
-        try (Connection c = DriverManager.getConnection(jdbcUrl, user, password);
+        try (Connection c = open();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, userId);
             ps.executeUpdate();

@@ -68,7 +68,7 @@ public final class ClientSettings {
             }
         }
 
-        int retryMax = Integer.parseInt(p.getProperty("retry.max", "3"));
+        int retryMax = Integer.parseInt(p.getProperty("retry.max", "1"));
         double dropProb = Double.parseDouble(p.getProperty("network.drop.probability", "0.10"));
         long delayMs = Long.parseLong(p.getProperty("network.extra.delay.ms", "0"));
 
@@ -77,10 +77,10 @@ public final class ClientSettings {
                 Integer.parseInt(p.getProperty("kdc.port", "8888")),
                 p.getProperty("library.host", "192.168.234.1"),
                 Integer.parseInt(p.getProperty("library.port", "9999")),
-                Integer.parseInt(p.getProperty("connect.timeout.ms", "3000")),
-                Integer.parseInt(p.getProperty("read.timeout.ms", "3000")),
+                Integer.parseInt(p.getProperty("connect.timeout.ms", "8000")),
+                Integer.parseInt(p.getProperty("read.timeout.ms", "20000")),
                 retryMax,
-                parseDelays(p.getProperty("retry.delays.ms", "500,1000,2000"), retryMax),
+                parseDelays(p.getProperty("retry.delays.ms", "3000"), retryMax),
                 Integer.parseInt(p.getProperty("frame.max.bytes", "1048576")),
                 Boolean.parseBoolean(p.getProperty("client.mock.enabled", "false")),
                 HeaderMac.parseProtocolKeyHex(p.getProperty(

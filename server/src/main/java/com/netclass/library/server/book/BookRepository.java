@@ -16,7 +16,8 @@ public interface BookRepository {
 
     static BookRepository create(LibrarySettings settings) {
         if (settings.jdbcUrl() != null && !settings.jdbcUrl().isBlank()) {
-            return new JdbcBookRepository(new JdbcSupport(settings.jdbcUrl(), settings.jdbcUser(), settings.jdbcPassword()));
+            return new JdbcBookRepository(JdbcSupport.getOrCreate(
+                    settings.jdbcUrl(), settings.jdbcUser(), settings.jdbcPassword()));
         }
         return new InMemoryBookRepository();
     }

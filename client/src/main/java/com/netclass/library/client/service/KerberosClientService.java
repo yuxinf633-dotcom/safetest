@@ -24,6 +24,7 @@ import com.netclass.library.common.packet.HeaderMac;
 import com.netclass.library.common.packet.PacketCodec;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.List;
@@ -469,7 +470,8 @@ public final class KerberosClientService {
                 last = e;
                 if (attempt < retryMax) {
                     long sleepMs = delays.get(Math.min(attempt, delays.size() - 1));
-                    log.accept("AP_REQ 网络重试 " + (attempt + 1) + "/" + retryMax + "（新 Authenticator 序号）");
+                    String detail = apFailureDetail(e);
+                    log.accept("AP_REQ 失败: " + detail + " — 重试 " + (attempt + 1) + "/" + retryMax + "（新 Authenticator 序号）");
                     try {
                         Thread.sleep(sleepMs);
                     } catch (InterruptedException ie) {
@@ -480,9 +482,17 @@ public final class KerberosClientService {
             }
         }
         if (last != null) {
-            throw last;
+            throw new IOException(apFailureDetail(last), last);
         }
         throw new IOException("AP 未发送 seq=" + s);
+    }
+
+    private String apFailureDetail(IOException e) {
+        if (e instanceof SocketTimeoutException) {
+            return "等待图书馆 Server 回包超时（" + settings.readTimeoutMs() + "ms），请确认 Server 已启动且数据库可用";
+        }
+        String msg = e.getMessage();
+        return (msg == null || msg.isBlank()) ? e.getClass().getSimpleName() : msg;
     }
 
     private byte[] buildApRequestFrame(BusinessRequest business, boolean internalNetwork, int wireSeq)
