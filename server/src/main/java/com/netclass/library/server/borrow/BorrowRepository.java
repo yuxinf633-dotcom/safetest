@@ -30,6 +30,8 @@ public interface BorrowRepository {
 
     List<BorrowOrderEntity> listPending();
 
+    List<BorrowOrderEntity> listBorrowed();
+
     Optional<BorrowOrderEntity> findById(long orderId);
 
     Optional<BorrowOrderEntity> findActiveBorrow(String userId, int bookId);

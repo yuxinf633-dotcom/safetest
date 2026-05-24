@@ -4,6 +4,8 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Librarian workbench for borrow approval, return registration, reservations, and shelf management.
@@ -12,8 +14,13 @@ public final class StaffWorkbenchPanel extends JPanel {
 
     public static final Color STAFF_ACCENT = new Color(0, 150, 136);
 
+    public record ShelfBookRow(int bookId, String title, boolean onShelf, String detail) {
+    }
+
     public interface Actions {
         void refreshPendingList(int bookId);
+
+        void refreshReturnList(int bookId);
 
         void approveOrder(long orderId);
 
@@ -21,9 +28,15 @@ public final class StaffWorkbenchPanel extends JPanel {
 
         void registerReturn(long orderId);
 
+        void queryBorrowOrder(long orderId);
+
+        void queryReturnOrder(long orderId);
+
         void refreshReservations(int bookId);
 
         void allocateReservation(long reservationId);
+
+        void refreshAllBooks();
 
         void shelfOn(int bookId);
 
@@ -32,14 +45,14 @@ public final class StaffWorkbenchPanel extends JPanel {
 
     private static final String ALL_BOOKS = "全部";
     private static final String[] BOOK_IDS = {ALL_BOOKS, "1001", "1002", "2001", "2002", "3001", "3002"};
-    private static final String[] MANAGED_BOOK_IDS = {"1001", "1002", "2001", "2002", "3001", "3002"};
 
-    private final JTextArea auditResult = new JTextArea();
+    private final JTextArea pendingResult = new JTextArea();
+    private final JTextArea returnResult = new JTextArea();
     private final JTextArea reservationResult = new JTextArea();
-    private final JTextArea shelfResult = new JTextArea();
+    private final JTextArea shelfOpResult = new JTextArea();
+    private final JPanel shelfBookListPanel = new JPanel();
     private final JComboBox<String> auditBookBox = new JComboBox<>(BOOK_IDS);
     private final JComboBox<String> reservationBookBox = new JComboBox<>(BOOK_IDS);
-    private final JComboBox<String> shelfBookBox = new JComboBox<>(MANAGED_BOOK_IDS);
     private final JTextField orderIdField = new JTextField();
     private final JTextField returnOrderIdField = new JTextField();
     private final JTextField reservationIdField = new JTextField();
@@ -78,28 +91,37 @@ public final class StaffWorkbenchPanel extends JPanel {
         addLabel(form, g, 1, "借阅单 ID");
         g.gridx = 1;
         orderIdField.setFont(UiTheme.UI_FONT);
-        form.add(orderIdField, g);
+        form.add(fieldWithQueryButton(orderIdField, () -> runWithOrderId(orderIdField, actions::queryBorrowOrder)), g);
 
         addLabel(form, g, 2, "归还单 ID");
         g.gridx = 1;
         returnOrderIdField.setFont(UiTheme.UI_FONT);
-        form.add(returnOrderIdField, g);
+        form.add(fieldWithQueryButton(returnOrderIdField, () -> runWithOrderId(returnOrderIdField, actions::queryReturnOrder)), g);
 
         g.gridx = 0;
         g.gridy = 3;
         g.gridwidth = 2;
         g.weightx = 0;
         JPanel buttons = buttonRow();
-        buttons.add(plainButton("刷新待审核", () -> actions.refreshPendingList(selectedBookId(auditBookBox, true))));
+        buttons.add(plainButton("刷新待审核", () -> actions.refreshPendingList(selectedBookId(auditBookBox))));
+        buttons.add(plainButton("刷新待归还", () -> actions.refreshReturnList(selectedBookId(auditBookBox))));
         buttons.add(primaryButton("批准借阅单", () -> runWithOrderId(orderIdField, actions::approveOrder)));
         buttons.add(plainButton("拒绝借阅单", () -> runWithOrderId(orderIdField, actions::rejectOrder)));
         buttons.add(plainButton("登记归还", () -> runWithOrderId(returnOrderIdField, actions::registerReturn)));
         form.add(buttons, g);
 
         tab.add(form, BorderLayout.NORTH);
-        UiTheme.styleMonoArea(auditResult, 12);
-        auditResult.setText("点击“刷新待审核”后，按列表中的 orderId 进行批准、拒绝或归还登记。");
-        tab.add(wrapArea(auditResult, "处理结果 / 待审核借阅单", 260), BorderLayout.CENTER);
+
+        UiTheme.styleMonoArea(pendingResult, 10);
+        pendingResult.setText("点击「刷新待审核」查看 PENDING 借阅单。");
+        UiTheme.styleMonoArea(returnResult, 10);
+        returnResult.setText("点击「刷新待归还」查看 BORROWED/OVERDUE 借阅单。");
+
+        JPanel lists = new JPanel(new GridLayout(1, 2, 8, 0));
+        lists.setOpaque(false);
+        lists.add(wrapArea(pendingResult, "待审核借阅单", 220));
+        lists.add(wrapArea(returnResult, "待归还（在借）", 220));
+        tab.add(lists, BorderLayout.CENTER);
         return tab;
     }
 
@@ -123,48 +145,57 @@ public final class StaffWorkbenchPanel extends JPanel {
         g.gridx = 0;
         g.gridy = 2;
         g.gridwidth = 2;
-        g.weightx = 0;
         JPanel buttons = buttonRow();
-        buttons.add(plainButton("刷新预约", () -> actions.refreshReservations(selectedBookId(reservationBookBox, true))));
+        buttons.add(plainButton("刷新预约", () -> actions.refreshReservations(selectedBookId(reservationBookBox))));
         buttons.add(primaryButton("分配预约", () -> runWithOrderId(reservationIdField, actions::allocateReservation)));
         form.add(buttons, g);
 
         tab.add(form, BorderLayout.NORTH);
         UiTheme.styleMonoArea(reservationResult, 12);
-        reservationResult.setText("点击“刷新预约”后，按列表中的 reservationId 分配预约。");
+        reservationResult.setText("点击「刷新预约」后，按列表中的 reservationId 分配预约。");
         tab.add(wrapArea(reservationResult, "处理结果 / 待处理预约", 240), BorderLayout.CENTER);
         return tab;
     }
 
     private JPanel buildShelfTab(Actions actions) {
         JPanel tab = baseTab();
-        JPanel form = new JPanel(new GridBagLayout());
-        form.setOpaque(false);
-        GridBagConstraints g = baseConstraints();
 
-        addLabel(form, g, 0, "图书 ID");
-        g.gridx = 1;
-        g.weightx = 1;
-        shelfBookBox.setFont(UiTheme.UI_FONT);
-        form.add(shelfBookBox, g);
+        JPanel top = new JPanel(new BorderLayout(8, 8));
+        top.setOpaque(false);
+        JLabel hint = new JLabel("展示全部图书（含已下架），可逐本快捷上架/下架。");
+        hint.setFont(UiTheme.UI_FONT);
+        hint.setForeground(new Color(90, 100, 115));
+        top.add(hint, BorderLayout.NORTH);
 
-        g.gridx = 0;
-        g.gridy = 1;
-        g.gridwidth = 2;
         JPanel buttons = buttonRow();
-        buttons.add(primaryButton("上架", () -> actions.shelfOn(selectedBookId(shelfBookBox, false))));
-        buttons.add(plainButton("下架", () -> actions.shelfOff(selectedBookId(shelfBookBox, false))));
-        form.add(buttons, g);
+        buttons.add(primaryButton("刷新全部图书", actions::refreshAllBooks));
+        top.add(buttons, BorderLayout.SOUTH);
+        tab.add(top, BorderLayout.NORTH);
 
-        tab.add(form, BorderLayout.NORTH);
-        UiTheme.styleMonoArea(shelfResult, 8);
-        shelfResult.setText("上架或下架后会在这里显示结果。");
-        tab.add(wrapArea(shelfResult, "操作结果", 200), BorderLayout.CENTER);
+        shelfBookListPanel.setLayout(new BoxLayout(shelfBookListPanel, BoxLayout.Y_AXIS));
+        shelfBookListPanel.setBackground(Color.WHITE);
+        JScrollPane catalogScroll = new JScrollPane(shelfBookListPanel);
+        catalogScroll.setBorder(new TitledBorder("全部图书"));
+        catalogScroll.setPreferredSize(new Dimension(0, 320));
+        tab.add(catalogScroll, BorderLayout.CENTER);
+
+        UiTheme.styleMonoArea(shelfOpResult, 6);
+        shelfOpResult.setText("上下架操作结果将显示在下方。");
+        tab.add(wrapArea(shelfOpResult, "最近操作", 80), BorderLayout.SOUTH);
         return tab;
     }
 
+    public void setPendingAuditResult(String text) {
+        setArea(pendingResult, text);
+    }
+
+    public void setReturnAuditResult(String text) {
+        setArea(returnResult, text);
+    }
+
+    /** @deprecated use {@link #setPendingAuditResult} */
     public void setAuditResult(String text) {
-        setArea(auditResult, text);
+        setPendingAuditResult(text);
     }
 
     public void setReservationResult(String text) {
@@ -172,7 +203,54 @@ public final class StaffWorkbenchPanel extends JPanel {
     }
 
     public void setShelfResult(String text) {
-        setArea(shelfResult, text);
+        setArea(shelfOpResult, text);
+    }
+
+    public void setShelfBooks(List<ShelfBookRow> books, Actions actions) {
+        SwingUtilities.invokeLater(() -> {
+            shelfBookListPanel.removeAll();
+            if (books == null || books.isEmpty()) {
+                shelfBookListPanel.add(new JLabel("（暂无图书，请点击「刷新全部图书」）"));
+            } else {
+                for (ShelfBookRow book : books) {
+                    shelfBookListPanel.add(buildShelfRow(book, actions));
+                    shelfBookListPanel.add(Box.createVerticalStrut(4));
+                }
+            }
+            shelfBookListPanel.revalidate();
+            shelfBookListPanel.repaint();
+        });
+    }
+
+    private JPanel buildShelfRow(ShelfBookRow book, Actions actions) {
+        JPanel row = new JPanel(new BorderLayout(8, 0));
+        row.setOpaque(true);
+        row.setBackground(new Color(248, 250, 252));
+        row.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(UiTheme.PANEL_LINE),
+                new EmptyBorder(8, 10, 8, 10)));
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 52));
+
+        String status = book.onShelf() ? "在架" : "下架";
+        JLabel label = new JLabel("<html><b>" + book.bookId() + "</b> · " + book.title()
+                + " <span style='color:#666'>[" + status + "]</span>"
+                + (book.detail() == null || book.detail().isBlank() ? "" : " · " + book.detail())
+                + "</html>");
+        label.setFont(UiTheme.UI_FONT);
+        row.add(label, BorderLayout.CENTER);
+
+        JPanel ops = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        ops.setOpaque(false);
+        if (book.onShelf()) {
+            JButton off = plainButton("下架", () -> actions.shelfOff(book.bookId()));
+            off.setForeground(new Color(180, 60, 40));
+            ops.add(off);
+        } else {
+            JButton on = primaryButton("上架", () -> actions.shelfOn(book.bookId()));
+            ops.add(on);
+        }
+        row.add(ops, BorderLayout.EAST);
+        return row;
     }
 
     private static JPanel baseTab() {
@@ -196,6 +274,15 @@ public final class StaffWorkbenchPanel extends JPanel {
         g.gridwidth = 1;
         g.weightx = 0;
         form.add(UiTheme.label(text), g);
+    }
+
+    private static JPanel fieldWithQueryButton(JTextField field, Runnable queryAction) {
+        JPanel row = new JPanel(new BorderLayout(6, 0));
+        row.setOpaque(false);
+        row.add(field, BorderLayout.CENTER);
+        JButton query = plainButton("查询", queryAction);
+        row.add(query, BorderLayout.EAST);
+        return row;
     }
 
     private static JPanel buttonRow() {
@@ -225,10 +312,10 @@ public final class StaffWorkbenchPanel extends JPanel {
         return scroll;
     }
 
-    private static int selectedBookId(JComboBox<String> box, boolean allowAll) {
+    private static int selectedBookId(JComboBox<String> box) {
         String selected = (String) box.getSelectedItem();
         if (selected == null || selected.isBlank() || ALL_BOOKS.equals(selected)) {
-            return allowAll ? 0 : -1;
+            return 0;
         }
         try {
             return Integer.parseInt(selected.trim());
@@ -254,6 +341,38 @@ public final class StaffWorkbenchPanel extends JPanel {
             area.setText(text == null || text.isBlank() ? "（无内容）" : text);
             area.setCaretPosition(0);
         });
+    }
+
+    public static List<ShelfBookRow> parseShelfBooks(List<String> lines) {
+        List<ShelfBookRow> rows = new ArrayList<>();
+        if (lines == null) {
+            return rows;
+        }
+        for (String line : lines) {
+            if (line == null || line.isBlank() || line.startsWith("(")) {
+                continue;
+            }
+            String[] parts = line.split("\\|");
+            if (parts.length < 4) {
+                continue;
+            }
+            try {
+                int bookId = Integer.parseInt(parts[0].trim());
+                String title = parts[1].trim();
+                boolean onShelf = parts[3].trim().contains("在架");
+                String detail = parts.length > 4 ? parts[4].trim() : "";
+                rows.add(new ShelfBookRow(bookId, title, onShelf, detail));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return rows;
+    }
+
+    public static String formatResultLines(List<String> lines) {
+        if (lines == null || lines.isEmpty()) {
+            return "（无内容）";
+        }
+        return String.join("\n", lines);
     }
 
     @FunctionalInterface

@@ -202,6 +202,11 @@ final class JdbcBorrowRepository implements BorrowRepository {
     }
 
     @Override
+    public List<BorrowOrderEntity> listBorrowed() {
+        return queryList("SELECT * FROM lib_borrow_order WHERE status IN ('BORROWED','OVERDUE') ORDER BY order_id", null);
+    }
+
+    @Override
     public Optional<BorrowOrderEntity> findById(long orderId) {
         String sql = "SELECT * FROM lib_borrow_order WHERE order_id=? LIMIT 1";
         try (Connection c = jdbc.open(); PreparedStatement ps = c.prepareStatement(sql)) {

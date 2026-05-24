@@ -14,6 +14,7 @@ import com.netclass.library.client.ui.RegisterDialog;
 import com.netclass.library.client.ui.UiTheme;
 import com.netclass.library.common.ActionCodes;
 import com.netclass.library.common.dto.ApResponsePayload;
+import com.netclass.library.common.dto.BusinessResultPayload;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -25,6 +26,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -57,10 +59,20 @@ public class ClientUI extends JFrame {
     private final KerberosTracePanel tracePanel;
     private final LibraryManagePanel libraryManagePanel;
     private final StaffWorkbenchPanel staffWorkbenchPanel;
+    private final StaffWorkbenchPanel.Actions staffActions;
     private final AdminWorkbenchPanel adminWorkbenchPanel;
 
     private enum StaffResultMode {
-        NONE, AUDIT_PANEL, AUDIT_PANEL_DIALOG, RESERVATION_PANEL, RESERVATION_PANEL_DIALOG, SHELF_PANEL_DIALOG
+        NONE,
+        AUDIT_PANEL,
+        RETURN_PANEL,
+        AUDIT_PANEL_DIALOG,
+        RESERVATION_PANEL,
+        RESERVATION_PANEL_DIALOG,
+        SHELF_PANEL_DIALOG,
+        SHELF_CATALOG_PANEL,
+        ORDER_BORROW_QUERY,
+        ORDER_RETURN_QUERY
     }
 
     private StaffResultMode staffResultMode = StaffResultMode.NONE;
@@ -91,10 +103,15 @@ public class ClientUI extends JFrame {
             }
         });
         libraryManagePanel = new LibraryManagePanel(this::runBusinessAp);
-        staffWorkbenchPanel = new StaffWorkbenchPanel(new StaffWorkbenchPanel.Actions() {
+        staffActions = new StaffWorkbenchPanel.Actions() {
             @Override
             public void refreshPendingList(int bookId) {
                 runStaffAp(ActionCodes.RETURN_AUDIT, bookId, "list", StaffResultMode.AUDIT_PANEL);
+            }
+
+            @Override
+            public void refreshReturnList(int bookId) {
+                runStaffAp(ActionCodes.RETURN_AUDIT, bookId, "return-list", StaffResultMode.RETURN_PANEL);
             }
 
             @Override
@@ -110,6 +127,16 @@ public class ClientUI extends JFrame {
             @Override
             public void registerReturn(long orderId) {
                 runStaffAp(ActionCodes.RETURN_AUDIT, 0, "return:" + orderId, StaffResultMode.AUDIT_PANEL_DIALOG);
+            }
+
+            @Override
+            public void queryBorrowOrder(long orderId) {
+                runStaffAp(ActionCodes.RETURN_AUDIT, 0, "query:" + orderId, StaffResultMode.ORDER_BORROW_QUERY);
+            }
+
+            @Override
+            public void queryReturnOrder(long orderId) {
+                runStaffAp(ActionCodes.RETURN_AUDIT, 0, "query:" + orderId, StaffResultMode.ORDER_RETURN_QUERY);
             }
 
             @Override
@@ -131,7 +158,13 @@ public class ClientUI extends JFrame {
             public void shelfOff(int bookId) {
                 runStaffAp(ActionCodes.SHELF_MANAGE, bookId, "off", StaffResultMode.SHELF_PANEL_DIALOG);
             }
-        });
+
+            @Override
+            public void refreshAllBooks() {
+                runStaffAp(ActionCodes.SHELF_MANAGE, 0, "list", StaffResultMode.SHELF_CATALOG_PANEL);
+            }
+        };
+        staffWorkbenchPanel = new StaffWorkbenchPanel(staffActions);
         adminWorkbenchPanel = new AdminWorkbenchPanel(new AdminWorkbenchPanel.Actions() {
             @Override
             public void refreshUserList() {
@@ -399,6 +432,8 @@ public class ClientUI extends JFrame {
                     tracePanel.setResult(text);
                     if (action == ActionCodes.QUERY) {
                         libraryManagePanel.setQueryResult(text);
+                    } else if (action == ActionCodes.DOWNLOAD) {
+                        showLibraryOpDialog(action, r);
                     } else if (action == ActionCodes.BORROW_APPLY
                             || action == ActionCodes.RESERVE
                             || action == ActionCodes.RENEW) {
@@ -453,23 +488,136 @@ public class ClientUI extends JFrame {
     private void applyStaffResult(ApResult r) {
         String text = r.displayText() == null ? "" : r.displayText();
         switch (staffResultMode) {
-            case AUDIT_PANEL -> staffWorkbenchPanel.setAuditResult(text);
+            case AUDIT_PANEL -> staffWorkbenchPanel.setPendingAuditResult(formatBusinessLines(r, text));
+            case RETURN_PANEL -> staffWorkbenchPanel.setReturnAuditResult(formatBusinessLines(r, text));
             case AUDIT_PANEL_DIALOG -> {
-                staffWorkbenchPanel.setAuditResult(text);
+                staffWorkbenchPanel.setPendingAuditResult(formatBusinessLines(r, text));
                 showLibraryOpDialog(ActionCodes.RETURN_AUDIT, r);
             }
-            case RESERVATION_PANEL -> staffWorkbenchPanel.setReservationResult(text);
+            case RESERVATION_PANEL -> staffWorkbenchPanel.setReservationResult(formatBusinessLines(r, text));
             case RESERVATION_PANEL_DIALOG -> {
-                staffWorkbenchPanel.setReservationResult(text);
+                staffWorkbenchPanel.setReservationResult(formatBusinessLines(r, text));
                 showLibraryOpDialog(ActionCodes.RETURN_AUDIT, r);
             }
             case SHELF_PANEL_DIALOG -> {
                 staffWorkbenchPanel.setShelfResult(text);
                 showLibraryOpDialog(ActionCodes.SHELF_MANAGE, r);
+                if (r.success()) {
+                    runStaffAp(ActionCodes.SHELF_MANAGE, 0, "list", StaffResultMode.SHELF_CATALOG_PANEL);
+                }
             }
+            case SHELF_CATALOG_PANEL -> {
+                BusinessResultPayload br = businessResult(r);
+                if (br != null && br.lines() != null && !br.lines().isEmpty()) {
+                    staffWorkbenchPanel.setShelfBooks(
+                            StaffWorkbenchPanel.parseShelfBooks(br.lines()),
+                            staffActions);
+                } else {
+                    staffWorkbenchPanel.setShelfResult(text);
+                }
+            }
+            case ORDER_BORROW_QUERY -> showOrderQueryDialog(r, true);
+            case ORDER_RETURN_QUERY -> showOrderQueryDialog(r, false);
             default -> {
             }
         }
+    }
+
+    private void showOrderQueryDialog(ApResult r, boolean forApproveReject) {
+        if (!r.success()) {
+            showLibraryOpDialog(ActionCodes.RETURN_AUDIT, r);
+            return;
+        }
+        BusinessResultPayload br = businessResult(r);
+        if (br == null || br.attributes() == null || br.attributes().isEmpty()) {
+            showLibraryOpDialog(ActionCodes.RETURN_AUDIT, r);
+            return;
+        }
+        Map<String, String> attrs = br.attributes();
+        String status = attrs.getOrDefault("status", "-");
+        long orderId;
+        try {
+            orderId = Long.parseLong(attrs.getOrDefault("orderId", "0"));
+        } catch (NumberFormatException e) {
+            showLibraryOpDialog(ActionCodes.RETURN_AUDIT, r);
+            return;
+        }
+        String detail = formatOrderDetail(attrs);
+        if (forApproveReject) {
+            if (!"PENDING".equals(status)) {
+                JOptionPane.showMessageDialog(this,
+                        detail + "\n\n当前状态为「" + status + "」，仅待审核（PENDING）订单可批准或拒绝。",
+                        "借阅单查询 — 无法审核",
+                        JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            int choice = JOptionPane.showOptionDialog(this,
+                    detail + "\n\n请选择操作：",
+                    "借阅单查询 — 待审核",
+                    JOptionPane.DEFAULT_OPTION,
+                    JOptionPane.INFORMATION_MESSAGE,
+                    null,
+                    new Object[]{"批准", "拒绝", "取消"},
+                    "批准");
+            if (choice == 0) {
+                staffActions.approveOrder(orderId);
+            } else if (choice == 1) {
+                staffActions.rejectOrder(orderId);
+            }
+            return;
+        }
+        if (!"BORROWED".equals(status) && !"OVERDUE".equals(status)) {
+            JOptionPane.showMessageDialog(this,
+                    detail + "\n\n当前状态为「" + status + "」，仅在借（BORROWED/OVERDUE）订单可登记归还。",
+                    "归还单查询 — 无法归还",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        int choice = JOptionPane.showOptionDialog(this,
+                detail + "\n\n确认登记归还？",
+                "归还单查询 — 在借",
+                JOptionPane.DEFAULT_OPTION,
+                JOptionPane.INFORMATION_MESSAGE,
+                null,
+                new Object[]{"登记归还", "取消"},
+                "登记归还");
+        if (choice == 0) {
+            staffActions.registerReturn(orderId);
+        }
+    }
+
+    private static String formatOrderDetail(Map<String, String> attrs) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("借阅单 ID: ").append(attrs.getOrDefault("orderId", "-")).append('\n');
+        sb.append("读者: ").append(attrs.getOrDefault("userId", "-")).append('\n');
+        sb.append("图书: ").append(attrs.getOrDefault("bookId", "-"))
+                .append(" · ").append(attrs.getOrDefault("title", "-")).append('\n');
+        sb.append("状态: ").append(attrs.getOrDefault("status", "-"));
+        if (attrs.containsKey("borrowAt")) {
+            sb.append("\n借出时间: ").append(attrs.get("borrowAt"));
+        }
+        if (attrs.containsKey("dueAt")) {
+            sb.append("\n应还时间: ").append(attrs.get("dueAt"));
+        }
+        if (attrs.containsKey("approvedBy")) {
+            sb.append("\n审核人: ").append(attrs.get("approvedBy"));
+        }
+        return sb.toString();
+    }
+
+    private static String formatBusinessLines(ApResult r, String fallback) {
+        BusinessResultPayload br = businessResult(r);
+        if (br != null && br.lines() != null && !br.lines().isEmpty()) {
+            return StaffWorkbenchPanel.formatResultLines(br.lines());
+        }
+        return fallback;
+    }
+
+    private static BusinessResultPayload businessResult(ApResult r) {
+        if (r.payload() == null) {
+            return null;
+        }
+        return r.payload().businessResult();
     }
 
     private void runAdminAp(int action, String hint, AdminResultMode mode) {

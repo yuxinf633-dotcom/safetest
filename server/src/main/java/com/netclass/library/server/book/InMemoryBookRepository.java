@@ -31,6 +31,13 @@ final class InMemoryBookRepository implements BookRepository {
     }
 
     @Override
+    public List<BookEntity> listAll() {
+        return books.values().stream()
+                .sorted((a, b) -> Integer.compare(a.bookId(), b.bookId()))
+                .toList();
+    }
+
+    @Override
     public List<BookEntity> search(String keyword, Integer levelFilter) {
         List<BookEntity> out = new ArrayList<>();
         String k = keyword == null ? "" : keyword.trim().toLowerCase();

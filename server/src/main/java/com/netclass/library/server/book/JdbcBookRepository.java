@@ -65,6 +65,23 @@ final class JdbcBookRepository implements BookRepository {
     }
 
     @Override
+    public List<BookEntity> listAll() {
+        List<BookEntity> out = new ArrayList<>();
+        String sql = "SELECT book_id, isbn, title, author, category, location, total_count, available_count, "
+                + "security_level, ebook_type, catalog_res_id, shelf_status FROM lib_book ORDER BY book_id";
+        try (Connection c = jdbc.open();
+             PreparedStatement ps = c.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                out.add(map(rs));
+            }
+        } catch (Exception e) {
+            System.err.println("[Lib-DB] book listAll: " + e.getMessage());
+        }
+        return out;
+    }
+
+    @Override
     public boolean updateShelf(int bookId, int shelfStatus, int availableDelta) {
         String sql = "UPDATE lib_book SET shelf_status = ?, available_count = GREATEST(0, available_count + ?) "
                 + "WHERE book_id = ?";

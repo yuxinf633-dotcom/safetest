@@ -95,6 +95,17 @@ final class InMemoryBorrowRepository implements BorrowRepository {
     }
 
     @Override
+    public List<BorrowOrderEntity> listBorrowed() {
+        List<BorrowOrderEntity> out = new ArrayList<>();
+        for (BorrowOrderEntity o : orders.values()) {
+            if ("BORROWED".equals(o.status()) || "OVERDUE".equals(o.status())) {
+                out.add(o);
+            }
+        }
+        return out;
+    }
+
+    @Override
     public Optional<BorrowOrderEntity> findById(long orderId) {
         return Optional.ofNullable(orders.get(orderId));
     }

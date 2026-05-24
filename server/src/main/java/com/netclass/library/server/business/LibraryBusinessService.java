@@ -15,6 +15,7 @@ import com.netclass.library.server.config.LibrarySettings;
 import com.netclass.library.server.reservation.ReservationRepository;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -69,6 +70,10 @@ public final class LibraryBusinessService {
             return finish(userId, action, externalNetwork, null,
                     fail(StatusCodes.ERR_BAD_REQUEST, "请提供有效的图书 ID"));
         }
+        if (bookId <= 0 && action == ActionCodes.SHELF_MANAGE && !isListHint(action, req.resourceHint())) {
+            return finish(userId, action, externalNetwork, null,
+                    fail(StatusCodes.ERR_BAD_REQUEST, "请指定 bookId"));
+        }
         if (bookId > 0 && bookOpt.isEmpty() && shouldValidateBook(action, req.resourceHint())) {
             return finish(userId, action, externalNetwork, bookId,
                     fail(StatusCodes.ERR_RESOURCE_NOT_FOUND, "图书不存在: " + bookId));
@@ -95,8 +100,20 @@ public final class LibraryBusinessService {
     private static boolean requiresExistingBook(int action) {
         return action == ActionCodes.BORROW_APPLY
                 || action == ActionCodes.RESERVE
-                || action == ActionCodes.RENEW
-                || action == ActionCodes.SHELF_MANAGE;
+                || action == ActionCodes.RENEW;
+    }
+
+    private static boolean isListHint(int action, String hint) {
+        String h = normalize(hint);
+        if (action == ActionCodes.RETURN_AUDIT) {
+            return h.isEmpty() || h.equals("list") || h.equals("pending")
+                    || h.equals("borrowed") || h.equals("return-list")
+                    || h.equals("reservations") || h.equals("reservation-list");
+        }
+        if (action == ActionCodes.SHELF_MANAGE) {
+            return h.equals("list");
+        }
+        return false;
     }
 
     private static boolean shouldValidateBook(int action, String hint) {
@@ -104,7 +121,8 @@ public final class LibraryBusinessService {
             return action != ActionCodes.AUDIT_LOG && action != ActionCodes.USER_ADMIN;
         }
         String h = normalize(hint);
-        return h.equals("list") || h.equals("pending") || h.equals("reservations") || h.equals("reservation-list");
+        return h.equals("list") || h.equals("pending") || h.equals("borrowed") || h.equals("return-list")
+                || h.equals("reservations") || h.equals("reservation-list") || h.startsWith("query:");
     }
 
     private static BusinessOutcome fail(int status, String message) {
@@ -170,6 +188,9 @@ public final class LibraryBusinessService {
         if (h.isEmpty() || h.equals("list") || h.equals("pending")) {
             return listPendingBorrows(bookId);
         }
+        if (h.equals("borrowed") || h.equals("return-list")) {
+            return listBorrowedOrders(bookId);
+        }
         if (h.equals("reservations") || h.equals("reservation-list")) {
             return listWaitingReservations(bookId);
         }
@@ -185,8 +206,61 @@ public final class LibraryBusinessService {
         if (h.startsWith("allocate:")) {
             return allocateReservation(librarianId, parseId(h, "allocate:"));
         }
+        if (h.startsWith("query:")) {
+            return queryBorrowOrder(parseId(h, "query:"));
+        }
         return fail(StatusCodes.ERR_BAD_REQUEST,
-                "不支持的馆员审核指令，请使用 list、reservations、approve:<orderId>、reject:<orderId>、return:<orderId>、allocate:<reservationId>");
+                "不支持的馆员审核指令，请使用 list、return-list、query:<orderId>、reservations、approve:<orderId>、reject:<orderId>、return:<orderId>、allocate:<reservationId>");
+    }
+
+    private BusinessOutcome queryBorrowOrder(long orderId) {
+        if (orderId <= 0) {
+            return fail(StatusCodes.ERR_BAD_REQUEST, "请提供有效的借阅单 ID");
+        }
+        Optional<BorrowOrderEntity> order = borrows.findById(orderId);
+        if (order.isEmpty()) {
+            return fail(StatusCodes.ERR_RESOURCE_NOT_FOUND, "借阅单不存在: " + orderId);
+        }
+        BorrowOrderEntity o = order.get();
+        String title = books.findById(o.bookId()).map(BookEntity::title).orElse("-");
+        Map<String, String> attrs = new LinkedHashMap<>();
+        attrs.put("orderId", Long.toString(o.orderId()));
+        attrs.put("userId", o.userId());
+        attrs.put("bookId", Integer.toString(o.bookId()));
+        attrs.put("title", title);
+        attrs.put("status", o.status());
+        if (o.borrowAt() != null) {
+            attrs.put("borrowAt", o.borrowAt().toString());
+        }
+        if (o.dueAt() != null) {
+            attrs.put("dueAt", o.dueAt().toString());
+        }
+        if (o.approvedBy() != null) {
+            attrs.put("approvedBy", o.approvedBy());
+        }
+        return new BusinessOutcome(
+                StatusCodes.SUCCESS,
+                "借阅单查询成功",
+                BusinessResultPayload.attributes("staffOrderQuery", "借阅单详情", attrs)
+        );
+    }
+
+    private BusinessOutcome listBorrowedOrders(int bookId) {
+        List<String> lines = new ArrayList<>();
+        for (BorrowOrderEntity o : borrows.listBorrowed()) {
+            if (bookId > 0 && o.bookId() != bookId) {
+                continue;
+            }
+            lines.add(formatBorrowOrder(o));
+        }
+        if (lines.isEmpty()) {
+            lines.add("(当前无待归还借阅单)");
+        }
+        return new BusinessOutcome(
+                StatusCodes.SUCCESS,
+                "待归还借阅单列表",
+                BusinessResultPayload.lines("staffReturnAudit", "待归还借阅单", lines)
+        );
     }
 
     private BusinessOutcome listPendingBorrows(int bookId) {
@@ -319,6 +393,10 @@ public final class LibraryBusinessService {
     }
 
     private BusinessOutcome shelfManage(int bookId, String hint) {
+        String h = normalize(hint);
+        if (h.equals("list")) {
+            return listAllBooksForShelf();
+        }
         if (bookId <= 0) {
             return fail(StatusCodes.ERR_BAD_REQUEST, "请指定 bookId");
         }
@@ -331,6 +409,24 @@ public final class LibraryBusinessService {
                         "bookId", Integer.toString(bookId),
                         "onShelf", Boolean.toString(!off)
                 ))
+        );
+    }
+
+    private BusinessOutcome listAllBooksForShelf() {
+        List<String> lines = new ArrayList<>();
+        for (BookEntity b : books.listAll()) {
+            lines.add(b.bookId() + " | " + b.title()
+                    + " | L" + b.securityLevel()
+                    + " | " + (b.onShelf() ? "在架" : "下架")
+                    + " | 可借 " + b.availableCount() + "/" + b.totalCount());
+        }
+        if (lines.isEmpty()) {
+            lines.add("(暂无图书记录)");
+        }
+        return new BusinessOutcome(
+                StatusCodes.SUCCESS,
+                "全部图书列表",
+                BusinessResultPayload.lines("shelfCatalog", "全部图书", lines)
         );
     }
 

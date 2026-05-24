@@ -12,6 +12,8 @@ public interface BookRepository {
 
     List<BookEntity> search(String keyword, Integer levelFilter);
 
+    List<BookEntity> listAll();
+
     boolean updateShelf(int bookId, int shelfStatus, int availableDelta);
 
     static BookRepository create(LibrarySettings settings) {
