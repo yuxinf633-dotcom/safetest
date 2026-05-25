@@ -3,6 +3,7 @@ package com.netclass.library.server.reservation;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -19,6 +20,15 @@ final class InMemoryReservationRepository implements ReservationRepository {
         long id = seq.incrementAndGet();
         reservations.put(id, new Reservation(id, userId, bookId, "WAITING", null));
         return id;
+    }
+
+    @Override
+    public Optional<ReservationEntity> findById(long reservationId) {
+        Reservation r = reservations.get(reservationId);
+        if (r == null) {
+            return Optional.empty();
+        }
+        return Optional.of(toEntity(r));
     }
 
     @Override
@@ -51,5 +61,9 @@ final class InMemoryReservationRepository implements ReservationRepository {
         }
         reservations.put(reservationId, new Reservation(r.id(), r.userId(), r.bookId(), "ALLOCATED", librarianId));
         return true;
+    }
+
+    private static ReservationEntity toEntity(Reservation r) {
+        return new ReservationEntity(r.id(), r.userId(), r.bookId(), r.status(), r.allocatedBy());
     }
 }

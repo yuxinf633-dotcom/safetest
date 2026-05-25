@@ -105,9 +105,6 @@ public final class StaffWorkbenchPanel extends JPanel {
         JPanel buttons = buttonRow();
         buttons.add(plainButton("刷新待审核", () -> actions.refreshPendingList(selectedBookId(auditBookBox))));
         buttons.add(plainButton("刷新待归还", () -> actions.refreshReturnList(selectedBookId(auditBookBox))));
-        buttons.add(primaryButton("批准借阅单", () -> runWithOrderId(orderIdField, actions::approveOrder)));
-        buttons.add(plainButton("拒绝借阅单", () -> runWithOrderId(orderIdField, actions::rejectOrder)));
-        buttons.add(plainButton("登记归还", () -> runWithOrderId(returnOrderIdField, actions::registerReturn)));
         form.add(buttons, g);
 
         tab.add(form, BorderLayout.NORTH);

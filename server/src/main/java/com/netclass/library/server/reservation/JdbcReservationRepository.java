@@ -8,6 +8,7 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 final class JdbcReservationRepository implements ReservationRepository {
 
@@ -34,6 +35,30 @@ final class JdbcReservationRepository implements ReservationRepository {
             System.err.println("[Lib-DB] reservation create: " + e.getMessage());
         }
         return -1;
+    }
+
+    @Override
+    public Optional<ReservationEntity> findById(long reservationId) {
+        String sql = "SELECT reservation_id, user_id, book_id, status, allocated_by "
+                + "FROM lib_reservation WHERE reservation_id=? LIMIT 1";
+        try (Connection c = jdbc.open(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setLong(1, reservationId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return Optional.empty();
+                }
+                return Optional.of(new ReservationEntity(
+                        rs.getLong("reservation_id"),
+                        rs.getString("user_id"),
+                        rs.getInt("book_id"),
+                        rs.getString("status"),
+                        rs.getString("allocated_by")
+                ));
+            }
+        } catch (Exception e) {
+            System.err.println("[Lib-DB] reservation findById: " + e.getMessage());
+        }
+        return Optional.empty();
     }
 
     @Override

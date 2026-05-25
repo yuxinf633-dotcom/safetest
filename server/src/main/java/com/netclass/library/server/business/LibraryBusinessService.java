@@ -12,6 +12,7 @@ import com.netclass.library.server.book.BookRepository;
 import com.netclass.library.server.borrow.BorrowOrderEntity;
 import com.netclass.library.server.borrow.BorrowRepository;
 import com.netclass.library.server.config.LibrarySettings;
+import com.netclass.library.server.reservation.ReservationEntity;
 import com.netclass.library.server.reservation.ReservationRepository;
 
 import java.util.ArrayList;
@@ -379,15 +380,44 @@ public final class LibraryBusinessService {
         if (reservationId <= 0) {
             return fail(StatusCodes.ERR_BAD_REQUEST, "请提供有效的预约单 ID");
         }
+        Optional<ReservationEntity> resOpt = reservations.findById(reservationId);
+        if (resOpt.isEmpty()) {
+            return fail(StatusCodes.ERR_RESOURCE_NOT_FOUND, "预约单不存在: " + reservationId);
+        }
+        ReservationEntity res = resOpt.get();
+        if (!"WAITING".equals(res.status())) {
+            return fail(StatusCodes.ERR_BAD_REQUEST, "预约单不是待处理状态: " + res.status());
+        }
+        Optional<BookEntity> book = books.findById(res.bookId());
+        if (book.isEmpty() || !book.get().onShelf() || book.get().availableCount() <= 0) {
+            return fail(StatusCodes.ERR_RESOURCE_NOT_FOUND, "图书库存不足或已下架: " + res.bookId());
+        }
+        if (borrows.findActiveBorrow(res.userId(), res.bookId()).isPresent()) {
+            return fail(StatusCodes.ERR_BAD_REQUEST, "读者已有进行中的借阅或申请，无法重复借出");
+        }
+        long orderId = borrows.createPending(res.userId(), res.bookId());
+        if (orderId < 0) {
+            return fail(StatusCodes.ERR_INTERNAL, "创建借阅单失败");
+        }
+        if (!borrows.approveWithInventory(orderId, librarianId, DEFAULT_BORROW_DAYS)) {
+            borrows.reject(orderId, librarianId);
+            return fail(StatusCodes.ERR_INTERNAL, "自动借阅失败，请确认库存与借阅单状态");
+        }
         if (!reservations.allocate(reservationId, librarianId)) {
-            return fail(StatusCodes.ERR_BAD_REQUEST, "预约单不存在或已处理: " + reservationId);
+            return fail(StatusCodes.ERR_INTERNAL, "借阅已成功但预约状态更新失败，请联系管理员");
         }
         return new BusinessOutcome(
                 StatusCodes.SUCCESS,
-                "预约已分配",
-                BusinessResultPayload.attributes("staffReservations", "分配预约", Map.of(
+                "预约已分配并自动完成借阅",
+                BusinessResultPayload.attributes("staffReservations", "分配预约并借出", Map.of(
                         "reservationId", Long.toString(reservationId),
-                        "allocatedBy", librarianId
+                        "orderId", Long.toString(orderId),
+                        "userId", res.userId(),
+                        "bookId", Integer.toString(res.bookId()),
+                        "title", book.get().title(),
+                        "allocatedBy", librarianId,
+                        "borrowDays", Integer.toString(DEFAULT_BORROW_DAYS),
+                        "state", "BORROWED"
                 ))
         );
     }

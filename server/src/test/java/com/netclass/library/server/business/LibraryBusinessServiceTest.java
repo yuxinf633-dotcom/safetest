@@ -90,6 +90,8 @@ class LibraryBusinessServiceTest {
         );
         assertEquals(StatusCodes.SUCCESS, allocate.status());
         assertEquals("staffReservations", allocate.result().kind());
+        assertTrue(allocate.result().attributes().containsKey("orderId"));
+        assertEquals("BORROWED", allocate.result().attributes().get("state"));
     }
 
     private static DecryptedTicket ticket(String userId, int userLevel, long issuedAt) {
