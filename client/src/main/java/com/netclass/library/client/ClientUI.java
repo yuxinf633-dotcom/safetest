@@ -1276,7 +1276,6 @@ public class ClientUI extends JFrame {
     * @param args 命令行参数（未使用）
     */
     public static void main(String[] args) {
-        System.out.println("wn");
         SwingUtilities.invokeLater(() -> {
             try {
                 FlatLightLaf.setup();
