@@ -35,6 +35,7 @@ public final class AuthenticationService {
     }
 
     public KdcServiceResult process(byte[] payload, boolean externalNetwork) {
+        System.out.println("AuthenticationService.process: payload = " + new String(payload, StandardCharsets.UTF_8));
         JsonObject req;
         try {
             req = JsonParser.parseString(new String(payload, StandardCharsets.UTF_8)).getAsJsonObject();
