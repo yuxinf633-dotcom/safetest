@@ -35,7 +35,7 @@ public final class AuthenticationService {
     }
 
     public KdcServiceResult process(byte[] payload, boolean externalNetwork) {
-        System.out.println("AuthenticationService.process: payload = " + new String(payload, StandardCharsets.UTF_8));
+        // ① 解析请求
         JsonObject req;
         try {
             req = JsonParser.parseString(new String(payload, StandardCharsets.UTF_8)).getAsJsonObject();
@@ -49,6 +49,7 @@ public final class AuthenticationService {
         String passwordHash = req.get("passwordHash").getAsString().trim().toLowerCase();
         String nonce = req.has("nonce") ? req.get("nonce").getAsString() : "";
 
+        // ② 限流 + 查用户 + 验口令
         if (externalNetwork && !settings.externalRateLimiter().tryAcquire(userId)) {
             return err(ErrorPayload.freqLimit());
         }
@@ -67,6 +68,7 @@ public final class AuthenticationService {
         directory.clearAuthFailures(userId);
 
         try {
+            // ③ 签发 TGT
             byte[] kcTgs = SessionCrypto.randomSessionKey();
             long issuedAt = System.currentTimeMillis();
             long lifetimeSec = InMemoryKdcDirectory.DEFAULT_LIFETIME_SEC;
@@ -85,6 +87,7 @@ public final class AuthenticationService {
                     settings.tgsMasterKey()
             );
 
+            // ④ 签发 encPart
             AsEncPartPayload encInner = new AsEncPartPayload(
                     kcTgsBase64,
                     nonce,
@@ -99,6 +102,7 @@ public final class AuthenticationService {
                     userKey
             );
 
+            // ⑤ 组装响应
             AsResponsePayload rep = new AsResponsePayload(
                     Base64.getEncoder().encodeToString(tgtCipher),
                     Base64.getEncoder().encodeToString(encPartCipher)
