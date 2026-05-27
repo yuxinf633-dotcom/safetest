@@ -1,3 +1,13 @@
+/**
+ * HomePanel - 登录后首页
+ *
+ * 功能：
+ * 1. 展示欢迎横幅与系统简介
+ * 2. 按角色说明各模块入口（读者 / 馆员 / 管理员）
+ * 3. 给出 Kerberos 六步操作建议流程
+ *
+ * 说明：纯展示面板，无业务按钮；实际操作通过左侧导航进入各模块
+ */
 package com.netclass.library.client.ui;
 
 import javax.swing.*;
@@ -5,10 +15,11 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
 /**
- * 登录后首页：欢迎说明与使用指引（无快捷按钮）。
+ * 登录后首页：欢迎说明与使用指引（无快捷按钮）
  */
 public final class HomePanel extends JPanel {
 
+    /** 构建首页：顶部横幅 + 功能卡片 + 操作流程 */
     public HomePanel() {
         super(new BorderLayout(0, 0));
         setBackground(UiTheme.PAGE_BG);
@@ -17,6 +28,7 @@ public final class HomePanel extends JPanel {
         add(buildContent(), BorderLayout.CENTER);
     }
 
+    /** 顶部渐变横幅（标题 + 副标题） */
     private JPanel buildHero() {
         JPanel hero = new JPanel(new BorderLayout()) {
             @Override
@@ -53,6 +65,7 @@ public final class HomePanel extends JPanel {
         return hero;
     }
 
+    /** 主体：读者 / 馆员 / 管理员功能卡片 + 操作流程 */
     private JScrollPane buildContent() {
         JPanel body = new JPanel();
         body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
@@ -81,6 +94,7 @@ public final class HomePanel extends JPanel {
         return scroll;
     }
 
+    /** 单个功能说明卡片 */
     private JPanel featureCard(String title, Color accent, String summary, String hint) {
         JPanel card = new JPanel(new BorderLayout(12, 8));
         card.setOpaque(true);
@@ -115,6 +129,7 @@ public final class HomePanel extends JPanel {
         return card;
     }
 
+    /** Kerberos 建议操作流程（AS → TGS → AP） */
     private JPanel flowCard() {
         JPanel card = new JPanel(new BorderLayout());
         card.setOpaque(true);

@@ -1,3 +1,16 @@
+/**
+ * RegisterDialog - 读者注册对话框
+ *
+ * 功能：
+ * 1. 收集账号、显示名、口令
+ * 2. 本地校验（非空、两次口令一致）
+ * 3. 后台调用 ClientRegistrationService 向 KDC 注册（含 RSA 公钥）
+ *
+ * 流程：
+ * 1. 用户填写表单 → 校验
+ * 2. SwingWorker 后台注册（避免阻塞 UI）
+ * 3. 成功则关闭对话框，ClientUI 将账号回填到登录页
+ */
 package com.netclass.library.client.ui;
 
 import com.netclass.library.client.config.ClientSettings;
@@ -6,20 +19,30 @@ import com.netclass.library.client.service.ClientRegistrationService;
 import javax.swing.*;
 import java.awt.*;
 
+/**
+ * 模态注册对话框
+ */
 public final class RegisterDialog extends JDialog {
 
+    // 表单输入
     private final JTextField userIdField = new JTextField(16);
     private final JTextField displayNameField = new JTextField(16);
     private final JPasswordField passwordField = new JPasswordField(16);
     private final JPasswordField confirmField = new JPasswordField(16);
     private final JLabel hintLabel = new JLabel(" ");
-    private boolean registered;
+    private boolean registered;  // 是否注册成功
 
+    /**
+     * 构建注册对话框
+     * @param owner 父窗口
+     * @param settings 客户端配置（KDC 地址、RSA 目录等）
+     */
     public RegisterDialog(Frame owner, ClientSettings settings) {
         super(owner, "读者注册", true);
         setLayout(new BorderLayout(12, 12));
         ((JComponent) getContentPane()).setBorder(BorderFactory.createEmptyBorder(16, 20, 12, 20));
 
+        // 步骤1: 构建表单
         JPanel form = new JPanel(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(6, 6, 6, 6);
@@ -57,6 +80,7 @@ public final class RegisterDialog extends JDialog {
 
         add(form, BorderLayout.CENTER);
 
+        // 步骤2: 底部按钮
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         JButton cancel = new JButton("取消");
         cancel.addActionListener(e -> dispose());
@@ -72,18 +96,25 @@ public final class RegisterDialog extends JDialog {
         setMinimumSize(new Dimension(380, 280));
     }
 
+    /** 是否已成功注册 */
     public boolean isRegistered() {
         return registered;
     }
 
+    /** 注册成功的用户 ID（供登录页回填） */
     public String registeredUserId() {
         return userIdField.getText().trim();
     }
 
+    /**
+     * 执行注册（后台线程）
+     * 生成 RSA 密钥对 → 公钥上传 KDC → 私钥存本地
+     */
     private void doRegister(ClientSettings settings) {
         String userId = userIdField.getText().trim();
         String pwd = new String(passwordField.getPassword());
         String confirm = new String(confirmField.getPassword());
+        // 步骤1: 本地校验
         if (userId.isEmpty() || pwd.isEmpty()) {
             hintLabel.setText("账号与口令不能为空");
             return;
@@ -94,6 +125,7 @@ public final class RegisterDialog extends JDialog {
         }
         hintLabel.setForeground(new Color(90, 98, 112));
         hintLabel.setText("正在注册…");
+        // 步骤2: 后台向 KDC 注册
         ClientRegistrationService reg = new ClientRegistrationService(settings);
         SwingWorker<Void, Void> worker = new SwingWorker<>() {
             @Override

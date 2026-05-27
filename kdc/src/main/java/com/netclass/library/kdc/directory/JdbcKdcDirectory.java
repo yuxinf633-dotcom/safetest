@@ -35,7 +35,7 @@ public final class JdbcKdcDirectory implements KdcDirectory {
 
     @Override
     public Optional<KdcUserRecord> findUser(String userId) {
-        String sql = "SELECT user_id, password_hash, user_level, account_status, failed_login_count "
+        String sql = "SELECT user_id, password_hash, user_level, account_status, failed_login_count, rsa_public_key_pem "
                 + "FROM kdc_user_credentials WHERE user_id = ?";
         try (Connection c = open();
              PreparedStatement ps = c.prepareStatement(sql)) {
@@ -54,7 +54,8 @@ public final class JdbcKdcDirectory implements KdcDirectory {
                 return Optional.of(new KdcUserRecord(
                         rs.getString("user_id"),
                         rs.getString("password_hash").trim().toLowerCase(),
-                        rs.getInt("user_level")
+                        rs.getInt("user_level"),
+                        rs.getString("rsa_public_key_pem")
                 ));
             }
         } catch (Exception e) {
@@ -64,10 +65,14 @@ public final class JdbcKdcDirectory implements KdcDirectory {
     }
 
     @Override
-    public boolean registerUser(String userId, String passwordHashHex, int userLevel, String displayName) {
+    public boolean registerUser(String userId, String passwordHashHex, int userLevel, String displayName,
+                                String rsaPublicKeyPem) {
+        if (rsaPublicKeyPem == null || rsaPublicKeyPem.isBlank()) {
+            return false;
+        }
         String role = userLevel >= 3 ? "ADMIN" : (userLevel >= 2 ? "LIBRARIAN" : "READER");
-        String sql = "INSERT INTO kdc_user_credentials (user_id, password_hash, user_level, role_code, display_name) "
-                + "VALUES (?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO kdc_user_credentials (user_id, password_hash, user_level, role_code, display_name, rsa_public_key_pem) "
+                + "VALUES (?, ?, ?, ?, ?, ?)";
         try (Connection c = open();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, userId);
@@ -75,11 +80,34 @@ public final class JdbcKdcDirectory implements KdcDirectory {
             ps.setInt(3, userLevel);
             ps.setString(4, role);
             ps.setString(5, displayName == null ? userId : displayName);
+            ps.setString(6, rsaPublicKeyPem.trim());
             ps.executeUpdate();
             return true;
         } catch (Exception e) {
             System.err.println("[KDC-DB] registerUser: " + e.getMessage());
             return false;
+        }
+    }
+
+    @Override
+    public Optional<String> findUserPublicKeyPem(String userId) {
+        String sql = "SELECT rsa_public_key_pem FROM kdc_user_credentials WHERE user_id = ? AND account_status = 1";
+        try (Connection c = open();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, userId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return Optional.empty();
+                }
+                String pem = rs.getString("rsa_public_key_pem");
+                if (pem == null || pem.isBlank()) {
+                    return Optional.empty();
+                }
+                return Optional.of(pem.trim());
+            }
+        } catch (Exception e) {
+            System.err.println("[KDC-DB] findUserPublicKeyPem failed: " + e.getMessage());
+            return Optional.empty();
         }
     }
 

@@ -13,6 +13,8 @@ import com.netclass.library.server.service.ApAuthenticationService;
 import com.netclass.library.server.service.ApSecurityException;
 import com.netclass.library.server.service.LibraryApService;
 import com.netclass.library.server.service.ReplayProtectionService;
+import com.netclass.library.server.security.NonRepudiationService;
+import com.netclass.library.server.security.UserPublicKeyRepository;
 
 import java.net.Socket;
 import java.nio.ByteBuffer;
@@ -36,7 +38,9 @@ public final class LibraryClientSession implements Runnable {
         this.settings = settings;
         ResourceRepository resources = ResourceRepository.create(settings);
         ReplayProtectionService replay = ReplayProtectionService.global();
-        this.authenticationService = new ApAuthenticationService(settings, replay);
+        UserPublicKeyRepository userPublicKeys = UserPublicKeyRepository.create(settings);
+        NonRepudiationService nonRepudiation = new NonRepudiationService(settings, userPublicKeys);
+        this.authenticationService = new ApAuthenticationService(settings, replay, nonRepudiation);
         this.apService = new LibraryApService(settings, resources);
     }
 
@@ -122,6 +126,7 @@ public final class LibraryClientSession implements Runnable {
             case StatusCodes.ERR_OUTNET_LIMIT -> "ERR_OUTNET_LIMIT";
             case StatusCodes.ERR_ACTION_INVALID -> "ERR_ACTION_INVALID";
             case StatusCodes.ERR_RESOURCE_NOT_FOUND -> "ERR_RESOURCE_NOT_FOUND";
+            case StatusCodes.ERR_SIGNATURE_INVALID -> "ERR_SIGNATURE_INVALID";
             default -> "ERR_AP_FAILED";
         };
     }

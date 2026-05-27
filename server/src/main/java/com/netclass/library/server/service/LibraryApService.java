@@ -5,9 +5,11 @@ import com.netclass.library.common.StatusCodes;
 import com.netclass.library.common.crypto.SessionCrypto;
 import com.netclass.library.common.dto.ApResponsePayload;
 import com.netclass.library.common.dto.ApWireResponse;
+import com.netclass.library.common.dto.AuditSignatureRecord;
 import com.netclass.library.common.dto.BusinessResultPayload;
 import com.netclass.library.common.dto.DecryptedTicket;
 import com.netclass.library.common.dto.ErrorPayload;
+import com.netclass.library.common.dto.NonRepudiationEvidence;
 import com.netclass.library.server.book.BookEntity;
 import com.netclass.library.server.audit.AuditRepository;
 import com.netclass.library.server.authz.AuthorizationResult;
@@ -17,7 +19,9 @@ import com.netclass.library.server.config.LibrarySettings;
 import com.netclass.library.server.resource.ResourceEntity;
 import com.netclass.library.server.resource.ResourceFileLoader;
 import com.netclass.library.server.resource.ResourceRepository;
+import com.netclass.library.server.security.NonRepudiationService;
 import com.netclass.library.server.security.RevocationRepository;
+import com.netclass.library.server.security.UserPublicKeyRepository;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -34,18 +38,22 @@ public final class LibraryApService {
     private final LibraryBusinessService businessService;
     private final RevocationRepository revocations;
     private final AuditRepository audit;
+    private final NonRepudiationService nonRepudiation;
 
     public LibraryApService(LibrarySettings settings, ResourceRepository resourceRepository) {
         this.settings = settings;
         this.resourceRepository = resourceRepository;
-        this.businessService = new LibraryBusinessService(settings);
-        this.revocations = RevocationRepository.create(settings);
+        UserPublicKeyRepository userPublicKeys = UserPublicKeyRepository.create(settings);
+        this.nonRepudiation = new NonRepudiationService(settings, userPublicKeys);
         this.audit = AuditRepository.create(settings);
+        this.businessService = new LibraryBusinessService(settings, audit, nonRepudiation);
+        this.revocations = RevocationRepository.create(settings);
     }
 
     public String handle(ApAuthenticationService.ApAuthContext ctx, boolean externalNetwork) {
         var ticket = ctx.ticket();
         var request = ctx.businessRequest();
+        var evidence = ctx.nonRepudiation();
         int action = request.action();
         if (revocations.isTicketRevoked(ticket.clientId(), ticket.issuedAt())) {
             return finishAndBuild(
@@ -56,15 +64,16 @@ public final class LibraryApService {
                     externalNetwork,
                     action,
                     request.resourceId(),
-                    null
+                    null,
+                    evidence
             );
         }
 
         if (action >= ActionCodes.BORROW_APPLY) {
             LibraryBusinessService.BusinessOutcome outcome =
                     businessService.dispatch(ticket, request, externalNetwork);
-            return buildApJson(outcome.status(), outcome.message(), null, ticket, externalNetwork, action,
-                    null, outcome.result());
+            return finishAndBuild(outcome.status(), outcome.message(), null, ticket, externalNetwork, action,
+                    request.resourceId() > 0 ? request.resourceId() : null, outcome.result(), evidence);
         }
 
         ResourceEntity resource = resolveResource(request);
@@ -72,7 +81,7 @@ public final class LibraryApService {
                 ticket.userLevel(), request.action(), externalNetwork, resource);
         if (!authz.allowed()) {
             return finishAndBuild(authz.status(), authz.message(), resource, ticket, externalNetwork,
-                    action, request.resourceId(), null);
+                    action, request.resourceId(), null, evidence);
         }
 
         BusinessResultPayload businessResult = null;
@@ -83,7 +92,7 @@ public final class LibraryApService {
             businessResult = BusinessResultPayload.lines("bookSearch", "图书检索结果", matches);
         }
         return finishAndBuild(StatusCodes.SUCCESS, "Library Server AP_REQ accepted",
-                resource, ticket, externalNetwork, action, request.resourceId(), businessResult);
+                resource, ticket, externalNetwork, action, request.resourceId(), businessResult, evidence);
     }
 
     private String finishAndBuild(
@@ -94,12 +103,32 @@ public final class LibraryApService {
             boolean externalNetwork,
             int action,
             Integer requestResourceId,
-            BusinessResultPayload businessResult
+            BusinessResultPayload businessResult,
+            NonRepudiationEvidence evidence
     ) {
         Integer auditedResourceId = resource == null ? requestResourceId : resource.resourceId();
+        String detail = message + (businessResult == null ? "" : " | " + businessResult);
+        SignedWireAp wire = buildSignedApJson(status, message, resource, ticket, externalNetwork, action, null, businessResult);
+        AuditSignatureRecord signatures = evidence == null
+                ? AuditSignatureRecord.unsigned()
+                : new AuditSignatureRecord(
+                evidence.clientSignature(),
+                wire.serverSignature(),
+                evidence.clientCanonical(),
+                wire.serverCanonical(),
+                true,
+                true
+        );
         audit.append(ticket.clientId(), action, status, externalNetwork ? "EXTERNAL" : "INTERNAL",
-                auditedResourceId, message + (businessResult == null ? "" : " | " + businessResult));
-        return buildApJson(status, message, resource, ticket, externalNetwork, action, null, businessResult);
+                auditedResourceId, detail, signatures);
+        return wire.wireJson();
+    }
+
+    private record SignedWireAp(
+            String wireJson,
+            String serverSignature,
+            String serverCanonical
+    ) {
     }
 
     private ResourceEntity resolveResource(com.netclass.library.common.dto.BusinessRequest request) {
@@ -109,7 +138,7 @@ public final class LibraryApService {
         return request.resourceId() > 0 ? resourceRepository.findById(request.resourceId()) : null;
     }
 
-    private String buildApJson(
+    private SignedWireAp buildSignedApJson(
             int status,
             String message,
             ResourceEntity resource,
@@ -177,7 +206,7 @@ public final class LibraryApService {
                 null,
                 null
         );
-        return wrapPayload(payload, ticket);
+        return wrapPayload(payload, ticket).wireJson();
     }
 
     private String formatBookLine(BookEntity book) {
@@ -191,18 +220,28 @@ public final class LibraryApService {
         return ErrorPayload.of(status, code, message).toJson();
     }
 
-    private String wrapPayload(ApResponsePayload payload, DecryptedTicket ticket) {
+    private SignedWireAp wrapPayload(ApResponsePayload payload, DecryptedTicket ticket) {
         String plain = payload.toJson();
+        NonRepudiationService.SignedResponse signed = nonRepudiation.signServerResponse(
+                payload.clientId() == null ? "" : payload.clientId(),
+                payload.action(),
+                payload.status(),
+                plain
+        );
+        String wireJson;
         if (ticket != null && ticket.sessionKey() != null) {
             try {
                 String encrypted = SessionCrypto.sealToBase64(
                         plain.getBytes(StandardCharsets.UTF_8),
                         ticket.sessionKey()
                 );
-                return new ApWireResponse(encrypted, plain).toJson();
-            } catch (Exception ignored) {
+                wireJson = new ApWireResponse(encrypted, plain, signed.serverSignature(), signed.responseTimestamp()).toJson();
+            } catch (Exception e) {
+                wireJson = new ApWireResponse(null, plain, signed.serverSignature(), signed.responseTimestamp()).toJson();
             }
+        } else {
+            wireJson = new ApWireResponse(null, plain, signed.serverSignature(), signed.responseTimestamp()).toJson();
         }
-        return new ApWireResponse(null, plain).toJson();
+        return new SignedWireAp(wireJson, signed.serverSignature(), signed.serverCanonical());
     }
 }

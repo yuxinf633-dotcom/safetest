@@ -5,7 +5,10 @@ import com.netclass.library.common.StatusCodes;
 import com.netclass.library.common.crypto.DesCbcPkcs5;
 import com.netclass.library.common.dto.BusinessRequest;
 import com.netclass.library.common.dto.DecryptedTicket;
+import com.netclass.library.server.audit.AuditRepository;
 import com.netclass.library.server.config.LibrarySettings;
+import com.netclass.library.server.security.NonRepudiationService;
+import com.netclass.library.server.security.UserPublicKeyRepository;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -13,9 +16,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LibraryBusinessServiceTest {
 
+    private static LibraryBusinessService newService() throws Exception {
+        LibrarySettings settings = LibrarySettings.load();
+        AuditRepository audit = AuditRepository.create(settings);
+        NonRepudiationService nonRepudiation = new NonRepudiationService(
+                settings, UserPublicKeyRepository.create(settings));
+        return new LibraryBusinessService(settings, audit, nonRepudiation);
+    }
+
     @Test
     void readerBorrowLibrarianAuditAndServerUserAdminIsMigratedToKdc() throws Exception {
-        LibraryBusinessService service = new LibraryBusinessService(LibrarySettings.load());
+        LibraryBusinessService service = newService();
 
         DecryptedTicket readerTicket = ticket("READER_CHAIN_" + System.nanoTime(), 1, System.currentTimeMillis());
         LibraryBusinessService.BusinessOutcome borrow = service.dispatch(
@@ -63,7 +74,7 @@ class LibraryBusinessServiceTest {
 
     @Test
     void librarianCanListAndAllocateReservations() throws Exception {
-        LibraryBusinessService service = new LibraryBusinessService(LibrarySettings.load());
+        LibraryBusinessService service = newService();
 
         DecryptedTicket readerTicket = ticket("RESERVE_READER_" + System.nanoTime(), 1, System.currentTimeMillis());
         LibraryBusinessService.BusinessOutcome reserve = service.dispatch(

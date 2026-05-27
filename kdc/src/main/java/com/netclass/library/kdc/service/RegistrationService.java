@@ -26,20 +26,21 @@ public final class RegistrationService {
         } catch (Exception e) {
             return err(StatusCodes.ERR_BAD_REQUEST, "ERR_MALFORMED_JSON", "register body not JSON");
         }
-        if (!req.has("userId") || !req.has("passwordHash")) {
-            return err(StatusCodes.ERR_BAD_REQUEST, "ERR_MALFORMED_JSON", "missing userId/passwordHash");
+        if (!req.has("userId") || !req.has("passwordHash") || !req.has("rsaPublicKeyPem")) {
+            return err(StatusCodes.ERR_BAD_REQUEST, "ERR_MALFORMED_JSON", "missing userId/passwordHash/rsaPublicKeyPem");
         }
         String userId = req.get("userId").getAsString().trim();
         String passwordHash = req.get("passwordHash").getAsString().trim().toLowerCase();
+        String rsaPublicKeyPem = req.get("rsaPublicKeyPem").getAsString().trim();
         String displayName = req.has("displayName") ? req.get("displayName").getAsString() : userId;
         int userLevel = req.has("userLevel") ? req.get("userLevel").getAsInt() : 1;
-        if (userId.isEmpty() || passwordHash.length() != 64) {
-            return err(StatusCodes.ERR_BAD_REQUEST, "ERR_INVALID_USER", "userId or passwordHash invalid");
+        if (userId.isEmpty() || passwordHash.length() != 64 || rsaPublicKeyPem.isEmpty()) {
+            return err(StatusCodes.ERR_BAD_REQUEST, "ERR_INVALID_USER", "userId, passwordHash or rsaPublicKeyPem invalid");
         }
         if (userLevel != 1) {
             return err(StatusCodes.ERR_LEVEL_DENIED, "ERR_REGISTER_DENIED", "only reader self-registration allowed");
         }
-        if (!directory.registerUser(userId, passwordHash, userLevel, displayName)) {
+        if (!directory.registerUser(userId, passwordHash, userLevel, displayName, rsaPublicKeyPem)) {
             return err(StatusCodes.ERR_BAD_REQUEST, "ERR_USER_EXISTS", "user already exists");
         }
         RegisterResponsePayload ok = new RegisterResponsePayload(

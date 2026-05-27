@@ -37,8 +37,9 @@ class ApiPayloadTest {
                 null,
                 BusinessResultPayload.of("bookSearch", "books", List.of("1001 | Book"), Map.of())
         );
-        String json = new ApWireResponse(null, payload.toJson()).toJson();
+        String json = new ApWireResponse(null, payload.toJson(), "serverSig", 1L).toJson();
         var root = JsonParser.parseString(json).getAsJsonObject();
+        assertEquals("serverSig", root.get("serverSignature").getAsString());
         var plain = JsonParser.parseString(root.get("plainResponse").getAsString()).getAsJsonObject();
         assertEquals("line1\nline2", plain.get("data").getAsString());
         assertEquals("bookSearch", plain.get("businessResult").getAsJsonObject().get("kind").getAsString());
@@ -79,18 +80,20 @@ class ApiPayloadTest {
         assertEquals("auth", tgsJson.get("authenticator").getAsString());
 
         var apJson = JsonParser.parseString(
-                new String(new ApRequestPayload("st", "auth", "biz").toJsonBytes(),
+                new String(new ApRequestPayload("st", "auth", "biz", "clientSig", 1L, "nonce").toJsonBytes(),
                         java.nio.charset.StandardCharsets.UTF_8)
         ).getAsJsonObject();
         assertEquals("st", apJson.get("ticketSt").getAsString());
         assertEquals("biz", apJson.get("businessPayload").getAsString());
+        assertEquals("clientSig", apJson.get("clientSignature").getAsString());
 
         var regJson = JsonParser.parseString(
-                new String(new RegisterRequestPayload("u", "hash", "name", 1).toJsonBytes(),
+                new String(new RegisterRequestPayload("u", "hash", "name", 1, "PUBLIC-KEY").toJsonBytes(),
                         java.nio.charset.StandardCharsets.UTF_8)
         ).getAsJsonObject();
         assertEquals("name", regJson.get("displayName").getAsString());
         assertEquals(1, regJson.get("userLevel").getAsInt());
+        assertEquals("PUBLIC-KEY", regJson.get("rsaPublicKeyPem").getAsString());
     }
 
     @Test
