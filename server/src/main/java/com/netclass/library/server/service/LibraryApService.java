@@ -21,7 +21,6 @@ import com.netclass.library.server.resource.ResourceFileLoader;
 import com.netclass.library.server.resource.ResourceRepository;
 import com.netclass.library.server.security.NonRepudiationService;
 import com.netclass.library.server.security.RevocationRepository;
-import com.netclass.library.server.security.UserPublicKeyRepository;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -40,11 +39,14 @@ public final class LibraryApService {
     private final AuditRepository audit;
     private final NonRepudiationService nonRepudiation;
 
-    public LibraryApService(LibrarySettings settings, ResourceRepository resourceRepository) {
+    public LibraryApService(
+            LibrarySettings settings,
+            ResourceRepository resourceRepository,
+            NonRepudiationService nonRepudiation
+    ) {
         this.settings = settings;
         this.resourceRepository = resourceRepository;
-        UserPublicKeyRepository userPublicKeys = UserPublicKeyRepository.create(settings);
-        this.nonRepudiation = new NonRepudiationService(settings, userPublicKeys);
+        this.nonRepudiation = nonRepudiation;
         this.audit = AuditRepository.create(settings);
         this.businessService = new LibraryBusinessService(settings, audit, nonRepudiation);
         this.revocations = RevocationRepository.create(settings);
@@ -109,6 +111,11 @@ public final class LibraryApService {
         Integer auditedResourceId = resource == null ? requestResourceId : resource.resourceId();
         String detail = message + (businessResult == null ? "" : " | " + businessResult);
         SignedWireAp wire = buildSignedApJson(status, message, resource, ticket, externalNetwork, action, null, businessResult);
+        boolean clientVerified = evidence != null
+                && nonRepudiation.verifyStoredClientSignature(
+                ticket.clientId(), evidence.clientCanonical(), evidence.clientSignature());
+        boolean serverVerified = nonRepudiation.verifyStoredServerSignature(
+                wire.serverCanonical(), wire.serverSignature());
         AuditSignatureRecord signatures = evidence == null
                 ? AuditSignatureRecord.unsigned()
                 : new AuditSignatureRecord(
@@ -116,8 +123,8 @@ public final class LibraryApService {
                 wire.serverSignature(),
                 evidence.clientCanonical(),
                 wire.serverCanonical(),
-                true,
-                true
+                clientVerified,
+                serverVerified
         );
         audit.append(ticket.clientId(), action, status, externalNetwork ? "EXTERNAL" : "INTERNAL",
                 auditedResourceId, detail, signatures);
@@ -235,9 +242,9 @@ public final class LibraryApService {
                         plain.getBytes(StandardCharsets.UTF_8),
                         ticket.sessionKey()
                 );
-                wireJson = new ApWireResponse(encrypted, plain, signed.serverSignature(), signed.responseTimestamp()).toJson();
+                wireJson = new ApWireResponse(encrypted, null, signed.serverSignature(), signed.responseTimestamp()).toJson();
             } catch (Exception e) {
-                wireJson = new ApWireResponse(null, plain, signed.serverSignature(), signed.responseTimestamp()).toJson();
+                throw new IllegalStateException("AP_REP DES encryption failed", e);
             }
         } else {
             wireJson = new ApWireResponse(null, plain, signed.serverSignature(), signed.responseTimestamp()).toJson();

@@ -40,7 +40,7 @@ public final class LibraryClientSession implements Runnable {
         UserPublicKeyRepository userPublicKeys = UserPublicKeyRepository.create(settings);
         NonRepudiationService nonRepudiation = new NonRepudiationService(settings, userPublicKeys);
         this.authenticationService = new ApAuthenticationService(settings, replay, nonRepudiation);
-        this.apService = new LibraryApService(settings, resources);
+        this.apService = new LibraryApService(settings, resources, nonRepudiation);
     }
 
     @Override

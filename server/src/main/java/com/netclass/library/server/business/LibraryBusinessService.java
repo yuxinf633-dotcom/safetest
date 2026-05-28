@@ -67,28 +67,23 @@ public final class LibraryBusinessService {
         int level = ticket.userLevel();
 
         if (!PermissionMatrix.isActionAllowed(level, action)) {
-            return finish(userId, action, externalNetwork, req.resourceId(),
-                    fail(StatusCodes.ERR_LEVEL_DENIED, "当前角色无权执行: " + ActionCodes.label(action)));
+            return fail(StatusCodes.ERR_LEVEL_DENIED, "当前角色无权执行: " + ActionCodes.label(action));
         }
 
         int bookId = req.resourceId() > 0 ? req.resourceId() : 0;
         Optional<BookEntity> bookOpt = bookId > 0 ? books.findById(bookId) : Optional.empty();
         if (requiresExistingBook(action) && bookId <= 0) {
-            return finish(userId, action, externalNetwork, null,
-                    fail(StatusCodes.ERR_BAD_REQUEST, "请提供有效的图书 ID"));
+            return fail(StatusCodes.ERR_BAD_REQUEST, "请提供有效的图书 ID");
         }
         if (bookId <= 0 && action == ActionCodes.SHELF_MANAGE && !isListHint(action, req.resourceHint())) {
-            return finish(userId, action, externalNetwork, null,
-                    fail(StatusCodes.ERR_BAD_REQUEST, "请指定 bookId"));
+            return fail(StatusCodes.ERR_BAD_REQUEST, "请指定 bookId");
         }
         if (bookId > 0 && bookOpt.isEmpty() && shouldValidateBook(action, req.resourceHint())) {
-            return finish(userId, action, externalNetwork, bookId,
-                    fail(StatusCodes.ERR_RESOURCE_NOT_FOUND, "图书不存在: " + bookId));
+            return fail(StatusCodes.ERR_RESOURCE_NOT_FOUND, "图书不存在: " + bookId);
         }
         if (bookOpt.isPresent()
                 && !PermissionMatrix.canAccessSecurityLevel(level, bookOpt.get().securityLevel(), externalNetwork)) {
-            return finish(userId, action, externalNetwork, bookId,
-                    fail(StatusCodes.ERR_LEVEL_DENIED, "无权访问该密级图书"));
+            return fail(StatusCodes.ERR_LEVEL_DENIED, "无权访问该密级图书");
         }
 
         BusinessOutcome outcome = switch (action) {
@@ -101,7 +96,7 @@ public final class LibraryBusinessService {
             case ActionCodes.AUDIT_LOG -> auditLog(level);
             default -> fail(StatusCodes.ERR_ACTION_INVALID, "不支持的业务动作");
         };
-        return finish(userId, action, externalNetwork, bookId > 0 ? bookId : null, outcome);
+        return outcome;
     }
 
     private static boolean requiresExistingBook(int action) {
@@ -482,11 +477,6 @@ public final class LibraryBusinessService {
                 BusinessResultPayload.lines("auditLog", "安全审计日志", lines)
         );
     }
-
-    private BusinessOutcome finish(String userId, int action, boolean external, Integer resId, BusinessOutcome o) {
-        return o;
-    }
-
     public List<BookEntity> searchBooks(String keyword, Integer levelFilter) {
         return books.search(keyword, levelFilter);
     }

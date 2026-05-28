@@ -1,6 +1,5 @@
 package com.netclass.library.server.audit;
 
-import com.netclass.library.common.crypto.RsaDigitalSignature;
 import com.netclass.library.common.dto.AuditSignatureRecord;
 import com.netclass.library.server.db.JdbcSupport;
 import com.netclass.library.server.security.NonRepudiationService;
@@ -106,7 +105,7 @@ final class JdbcAuditRepository implements AuditRepository {
         boolean clientOk = hasText(clientSig) && hasText(clientCanonical)
                 && nr.verifyStoredClientSignature(userId, clientCanonical, clientSig);
         boolean serverOk = hasText(serverSig) && hasText(serverCanonical)
-                && RsaDigitalSignature.verifyBase64(serverCanonical, serverSig, nr.serverPublicKeyForAudit());
+                && nr.verifyStoredServerSignature(serverCanonical, serverSig);
 
         String sigTag = " [客户端签=" + (clientOk ? "验签通过" : "验签失败")
                 + " 服务端签=" + (serverOk ? "验签通过" : "验签失败") + "]";
