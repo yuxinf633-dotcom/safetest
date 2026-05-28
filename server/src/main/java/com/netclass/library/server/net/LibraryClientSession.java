@@ -1,5 +1,11 @@
 package com.netclass.library.server.net;
 
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import static java.nio.ByteOrder.BIG_ENDIAN;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.netclass.library.common.ProtocolConstants;
@@ -13,13 +19,6 @@ import com.netclass.library.server.service.ApAuthenticationService;
 import com.netclass.library.server.service.ApSecurityException;
 import com.netclass.library.server.service.LibraryApService;
 import com.netclass.library.server.service.ReplayProtectionService;
-
-import java.net.Socket;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
-
-import static java.nio.ByteOrder.BIG_ENDIAN;
 
 /**
  * 图书馆服务端网络会话：读包 → 认证服务 → 业务服务 → 写包。
@@ -79,6 +78,7 @@ public final class LibraryClientSession implements Runnable {
                     responsePayload,
                     settings.protocolKey()
             );
+            
             WireFraming.writeFrame(s.getOutputStream(), outFrame);
             DistributedLogger.logEvent("LibServer", "SEND", StatusCodes.SUCCESS, seq, outType,
                     String.valueOf(seq), "AP response sent");
