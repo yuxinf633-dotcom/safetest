@@ -1,6 +1,7 @@
 package com.netclass.library.kdc.directory;
 
 import com.netclass.library.common.crypto.DesCbcPkcs5;
+import com.netclass.library.common.crypto.RsaKeyResources;
 
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -21,9 +22,13 @@ public final class InMemoryKdcDirectory {
 
     static {
         String h = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
-        put(new KdcUserRecord("20260001", h, 1));
-        put(new KdcUserRecord("20260002", h, 2));
-        put(new KdcUserRecord("ADMIN_01", h, 3));
+        put(new KdcUserRecord("20260001", h, 1, seedPublic("20260001")));
+        put(new KdcUserRecord("20260002", h, 2, seedPublic("20260002")));
+        put(new KdcUserRecord("ADMIN_01", h, 3, seedPublic("ADMIN_01")));
+    }
+
+    private static String seedPublic(String userId) {
+        return RsaKeyResources.readClasspathPem("rsa-seed/" + userId + "-public.pem");
     }
 
     private static void put(KdcUserRecord r) {
@@ -40,14 +45,21 @@ public final class InMemoryKdcDirectory {
         return Optional.ofNullable(USERS.get(userId));
     }
 
-    public static boolean registerUser(String userId, String passwordHashHex, int userLevel) {
+    public static Optional<String> findUserPublicKeyPem(String userId) {
+        return findUser(userId).map(KdcUserRecord::rsaPublicKeyPem).filter(s -> s != null && !s.isBlank());
+    }
+
+    public static boolean registerUser(String userId, String passwordHashHex, int userLevel, String rsaPublicKeyPem) {
         if (userId == null || userId.isBlank() || USERS.containsKey(userId)) {
             return false;
         }
         if (userLevel < 1 || userLevel > 3) {
             return false;
         }
-        put(new KdcUserRecord(userId, passwordHashHex.toLowerCase(), userLevel));
+        if (rsaPublicKeyPem == null || rsaPublicKeyPem.isBlank()) {
+            return false;
+        }
+        put(new KdcUserRecord(userId, passwordHashHex.toLowerCase(), userLevel, rsaPublicKeyPem.trim()));
         return true;
     }
 

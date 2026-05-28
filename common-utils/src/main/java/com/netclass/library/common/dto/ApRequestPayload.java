@@ -7,7 +7,14 @@ import java.nio.charset.StandardCharsets;
 /**
  * AP_REQ request body sent to the library server.
  */
-public record ApRequestPayload(String ticketSt, String authenticator, String businessPayload) {
+public record ApRequestPayload(
+        String ticketSt,
+        String authenticator,
+        String businessPayload,
+        String clientSignature,
+        long requestTimestamp,
+        String requestNonce
+) {
     private static final Gson GSON = new Gson();
 
     public byte[] toJsonBytes() {

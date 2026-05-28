@@ -1,5 +1,8 @@
 package com.netclass.library.server.audit;
 
+import com.netclass.library.common.dto.AuditSignatureRecord;
+import com.netclass.library.server.security.NonRepudiationService;
+
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -11,8 +14,21 @@ final class InMemoryAuditRepository implements AuditRepository {
     private final Deque<String> lines = new ConcurrentLinkedDeque<>();
 
     @Override
-    public void append(String userId, int actionCode, int statusCode, String networkType, Integer resourceId, String detail) {
-        lines.addFirst(LocalDateTime.now() + " user=" + userId + " action=" + actionCode
+    public void append(
+            String userId,
+            int actionCode,
+            int statusCode,
+            String networkType,
+            Integer resourceId,
+            String detail,
+            AuditSignatureRecord signatures
+    ) {
+        AuditSignatureRecord sig = signatures == null ? AuditSignatureRecord.unsigned() : signatures;
+        String sigTag = (sig.clientSignature() == null && sig.serverSignature() == null)
+                ? " [无签名]"
+                : " [客户端签=" + (sig.clientVerified() ? "已验" : "未验")
+                + " 服务端签=" + (sig.serverVerified() ? "已验" : "未验") + "]";
+        lines.addFirst(LocalDateTime.now() + sigTag + " user=" + userId + " action=" + actionCode
                 + " status=" + statusCode + " net=" + networkType + " " + detail);
         while (lines.size() > 200) {
             lines.removeLast();
@@ -30,5 +46,10 @@ final class InMemoryAuditRepository implements AuditRepository {
             }
         }
         return out;
+    }
+
+    @Override
+    public List<String> recentWithVerification(int limit, NonRepudiationService nonRepudiation) {
+        return recent(limit);
     }
 }

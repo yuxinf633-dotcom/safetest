@@ -7,14 +7,16 @@ import com.netclass.library.common.crypto.SessionCrypto;
 import com.netclass.library.common.dto.AuthenticatorDto;
 import com.netclass.library.common.dto.BusinessRequest;
 import com.netclass.library.common.dto.DecryptedTicket;
+import com.netclass.library.common.dto.NonRepudiationEvidence;
 import com.netclass.library.server.config.LibrarySettings;
+import com.netclass.library.server.security.NonRepudiationService;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.Base64;
 
 /**
- * AP 安全层：解密 ST、校验 Authenticator、解密 businessPayload。
+ * AP 安全层：解密 ST、校验 Authenticator、解密 businessPayload、验证客户端 RSA 数字签名。
  */
 public final class ApAuthenticationService {
 
@@ -23,25 +25,47 @@ public final class ApAuthenticationService {
 
     private final LibrarySettings settings;
     private final ReplayProtectionService replayProtection;
+    private final NonRepudiationService nonRepudiation;
 
-    public ApAuthenticationService(LibrarySettings settings, ReplayProtectionService replayProtection) {
+    public ApAuthenticationService(
+            LibrarySettings settings,
+            ReplayProtectionService replayProtection,
+            NonRepudiationService nonRepudiation
+    ) {
         this.settings = settings;
         this.replayProtection = replayProtection;
+        this.nonRepudiation = nonRepudiation;
     }
 
-    public record ApAuthContext(DecryptedTicket ticket, BusinessRequest businessRequest) {
+    public record ApAuthContext(
+            DecryptedTicket ticket,
+            BusinessRequest businessRequest,
+            NonRepudiationEvidence nonRepudiation
+    ) {
     }
 
     public ApAuthContext authenticate(JsonObject root) throws ApSecurityException {
         requireField(root, "ticketSt");
         requireField(root, "authenticator");
         requireField(root, "businessPayload");
+        requireField(root, "clientSignature");
+        requireField(root, "requestTimestamp");
+        requireField(root, "requestNonce");
 
         DecryptedTicket ticket = parseTicket(root.get("ticketSt").getAsString());
         AuthenticatorDto auth = parseAuthenticator(root.get("authenticator").getAsString(), ticket);
         replayProtection.verify(auth, ticket.issuedAt());
         BusinessRequest business = parseBusiness(root.get("businessPayload").getAsString(), ticket.sessionKey());
-        return new ApAuthContext(ticket, business);
+
+        NonRepudiationEvidence evidence = nonRepudiation.verifyClientRequest(
+                ticket.clientId(),
+                business,
+                root.get("businessPayload").getAsString(),
+                root.get("clientSignature").getAsString(),
+                root.get("requestTimestamp").getAsLong(),
+                root.get("requestNonce").getAsString()
+        );
+        return new ApAuthContext(ticket, business, evidence);
     }
 
     private DecryptedTicket parseTicket(String ticketStBase64) throws ApSecurityException {

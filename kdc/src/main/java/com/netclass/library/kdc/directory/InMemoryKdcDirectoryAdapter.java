@@ -26,8 +26,14 @@ final class InMemoryKdcDirectoryAdapter implements KdcDirectory {
     }
 
     @Override
-    public boolean registerUser(String userId, String passwordHashHex, int userLevel, String displayName) {
-        return InMemoryKdcDirectory.registerUser(userId, passwordHashHex, userLevel);
+    public boolean registerUser(String userId, String passwordHashHex, int userLevel, String displayName,
+                                String rsaPublicKeyPem) {
+        return InMemoryKdcDirectory.registerUser(userId, passwordHashHex, userLevel, rsaPublicKeyPem);
+    }
+
+    @Override
+    public Optional<String> findUserPublicKeyPem(String userId) {
+        return InMemoryKdcDirectory.findUserPublicKeyPem(userId);
     }
 
     @Override

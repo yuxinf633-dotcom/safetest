@@ -47,12 +47,18 @@ public final class LibraryBusinessService {
     private final BorrowRepository borrows;
     private final ReservationRepository reservations;
     private final AuditRepository audit;
+    private final com.netclass.library.server.security.NonRepudiationService nonRepudiation;
 
-    public LibraryBusinessService(LibrarySettings settings) {
+    public LibraryBusinessService(
+            LibrarySettings settings,
+            AuditRepository audit,
+            com.netclass.library.server.security.NonRepudiationService nonRepudiation
+    ) {
         this.books = BookRepository.create(settings);
         this.borrows = BorrowRepository.create(settings);
         this.reservations = ReservationRepository.create(settings);
-        this.audit = AuditRepository.create(settings);
+        this.audit = audit;
+        this.nonRepudiation = nonRepudiation;
     }
 
     public BusinessOutcome dispatch(DecryptedTicket ticket, BusinessRequest req, boolean externalNetwork) {
@@ -469,16 +475,15 @@ public final class LibraryBusinessService {
     }
 
     private BusinessOutcome auditLog(int userLevel) {
-        List<String> lines = audit.recent(userLevel >= 3 ? 50 : 20);
+        List<String> lines = audit.recentWithVerification(userLevel >= 3 ? 50 : 20, nonRepudiation);
         return new BusinessOutcome(
                 StatusCodes.SUCCESS,
-                "安全审计日志",
+                "安全审计日志（含 RSA 验签）",
                 BusinessResultPayload.lines("auditLog", "安全审计日志", lines)
         );
     }
 
     private BusinessOutcome finish(String userId, int action, boolean external, Integer resId, BusinessOutcome o) {
-        audit.append(userId, action, o.status(), external ? "EXTERNAL" : "INTERNAL", resId, o.auditText());
         return o;
     }
 

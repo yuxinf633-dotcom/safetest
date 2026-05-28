@@ -42,6 +42,7 @@ public record ErrorPayload(int status, String errorCode, String message) {
             case StatusCodes.ERR_RESOURCE_NOT_FOUND -> "ERR_RESOURCE_NOT_FOUND";
             case StatusCodes.ERR_MAC_INVALID -> "ERR_MAC_INVALID";
             case StatusCodes.ERR_REPLAY_DETECTED -> "ERR_REPLAY_DETECTED";
+            case StatusCodes.ERR_SIGNATURE_INVALID -> "ERR_SIGNATURE_INVALID";
             default -> "ERR_UNKNOWN";
         };
     }

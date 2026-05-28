@@ -1,3 +1,17 @@
+/**
+ * ClientUI - 客户端主窗口（智慧图书馆管理系统）
+ *
+ * 职责：
+ * 1. 组装所有 UI 面板（登录、首页、图书、馆员、管理员、Kerberos 调试）
+ * 2. 路由与权限控制（按 userLevel 显示导航）
+ * 3. 调度 Kerberos 流程（AS / TGS / AP / KDC 管理）
+ * 4. 将网络结果分发到对应 Panel 显示
+ *
+ * 架构：
+ * - CardLayout：LOGIN ↔ MAIN
+ * - 侧边导航 + 模块 CardLayout
+ * - SwingWorker：所有网络请求在后台线程执行
+ */
 package com.netclass.library.client;
 
 // 导入现代化UI皮肤
@@ -35,17 +49,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 客户端主窗口 - 智慧图书馆管理系统
- * 负责：路由管理、UI组件协调、Kerberos流程调度
- * 
- * 功能模块：
- * - 登录/注册（AS认证）
- * - 图书管理（普通读者）
- * - 馆员工作台（图书管理员）
- * - 系统管理（超级管理员）
- * - Kerberos协议调试面板
+ * 客户端主窗口
+ * 组装登录/首页/图书/馆员/管理员/Kerberos 各面板，调度 AS·TGS·AP 并分发结果到 UI
  */
-
 public class ClientUI extends JFrame {
   // 时间格式化工具
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -285,7 +291,7 @@ public class ClientUI extends JFrame {
         rootCards.show(rootPanel, "LOGIN");
     }
 
-    // 注册对话框
+    // 注册对话框（成功后回填登录页账号）
     private void openRegister() {
         RegisterDialog dlg = new RegisterDialog(this, settings);
         dlg.setVisible(true);
@@ -371,7 +377,12 @@ public class ClientUI extends JFrame {
         return navPanel;
     }
 
-    // 创建侧边栏的导航按钮
+    /**
+     * 添加侧边栏导航按钮
+     * @param text 显示文字
+     * @param module 模块标识（MOD_HOME 等）
+     * @param minLevel 最低权限级别（1 读者 / 2 馆员 / 3 管理员）
+     */
     private void addNav(String text, String module, int minLevel) {
         JButton b = new JButton(text);
         // 按钮样式设置
@@ -401,7 +412,7 @@ public class ClientUI extends JFrame {
         navPanel.add(b);
         navPanel.add(Box.createVerticalStrut(4));
     }
-    // 切换导航项
+    /** 切换侧边栏选中项并显示对应模块 */
     private void selectNav(JButton btn, String module, String title) {
         // 1. 恢复上一个按钮的样式
         if (activeNav != null) {
@@ -419,7 +430,7 @@ public class ClientUI extends JFrame {
         moduleCards.show(modulePanel, module);
     }
 
-    // 程序matic导航到指定模块（如登录后默认进入首页）
+    /** 程序matic 跳转到指定模块（如登录后 navigate(MOD_HOME)） */
     private void navigate(String module) {
         JButton nav = navButtons.get(module);
         if (nav != null) {
@@ -442,7 +453,7 @@ public class ClientUI extends JFrame {
         shell.add(modulePanel, BorderLayout.CENTER);
         return shell;
     }
-    // 将各个功能模块添加到模块容器中
+    /** 将各功能模块注册到 modulePanel 的 CardLayout */
     private void buildModulePanels() {
         modulePanel.add(new HomePanel(), MOD_HOME);
         modulePanel.add(libraryManagePanel, MOD_LIBRARY);
@@ -498,13 +509,13 @@ public class ClientUI extends JFrame {
         }.execute();
     }
 
-    // 退出登录，重置状态并返回登录界面
+    /** 退出登录：清空 Kerberos 会话，返回登录页 */
     private void logoutToLogin() {
         resetState();
         rootCards.show(rootPanel, "LOGIN");
     }
 
-    // 重置客户端状态（登出时调用）
+    /** 重置客户端状态（登出时调用）：票据、角色、日志、调试面板 */
     private void resetState() {
         hasTgt = false;
         hasSt = false;
@@ -816,7 +827,7 @@ public class ClientUI extends JFrame {
         return fallback;
     }
 
-    // 从AP结果中提取业务结果负载
+    /** 从 AP 结果中提取 businessResult 负载 */
     private static BusinessResultPayload businessResult(ApResult r) {
         if (r.payload() == null) {
             return null;
@@ -1027,13 +1038,13 @@ public class ClientUI extends JFrame {
         return keyword;
     }
 
-    //执行测试用的AP请求（用于Kerberos调试面板）
+    /** Kerberos 调试面板：手动 AP 探测（action=1 查询） */
     private void runApReq(int action) {
         runBusinessAp(action, "1001", "", null, "");
     }
 
 
-    // 确保已获取ST（Service Ticket）
+    /** 业务 AP 前检查：必须已有 ST（提示用户去 Kerberos 页执行 TGS） */
     private boolean ensureSt() {
         if (!hasSt) {
             JOptionPane.showMessageDialog(this,
@@ -1043,7 +1054,7 @@ public class ClientUI extends JFrame {
         }
         return true;
     }
-    // 确保已获取TGT（Ticket Granting Ticket）
+    /** KDC 用户管理前检查：必须已有 TGT（登录后自动获取） */
     private boolean ensureTgt() {
         if (!hasTgt) {
             JOptionPane.showMessageDialog(this,
@@ -1158,7 +1169,7 @@ public class ClientUI extends JFrame {
                 formatTime(kerberos.stExpireAtMillis()));
     }
     
-    // 将毫秒时间戳格式化为可读的日期时间字符串
+    /** 毫秒时间戳 → yyyy-MM-dd HH:mm:ss */
     private String formatTime(long epoch) {
         if (epoch <= 0) {
             return "-";
@@ -1265,7 +1276,12 @@ public class ClientUI extends JFrame {
         }
     }
 
-    // AP请求结果记录类
+    /**
+     * AP 请求结果（UI 层封装）
+     * @param success 是否成功
+     * @param payload 解析后的 ApResponsePayload
+     * @param displayText 格式化后的展示文本
+     */
     private record ApResult(boolean success, ApResponsePayload payload, String displayText) {
     }
 

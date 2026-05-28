@@ -1,12 +1,19 @@
 package com.netclass.library.server.config;
 
 import com.netclass.library.common.crypto.SessionCrypto;
+import com.netclass.library.common.crypto.RsaDigitalSignature;
+import com.netclass.library.common.crypto.RsaKeyResources;
 import com.netclass.library.common.net.ExternalRateLimiter;
 import com.netclass.library.common.net.NetworkChaos;
 import com.netclass.library.common.packet.HeaderMac;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.util.Properties;
 
 public final class LibrarySettings {
@@ -21,6 +28,8 @@ public final class LibrarySettings {
     private final String jdbcPassword;
     private final ExternalRateLimiter externalRateLimiter;
     private final NetworkChaos networkChaos;
+    private final PrivateKey serverPrivateKey;
+    private final PublicKey serverPublicKey;
 
     private LibrarySettings(
             String bindHost,
@@ -32,7 +41,9 @@ public final class LibrarySettings {
             String jdbcUser,
             String jdbcPassword,
             ExternalRateLimiter externalRateLimiter,
-            NetworkChaos networkChaos
+            NetworkChaos networkChaos,
+            PrivateKey serverPrivateKey,
+            PublicKey serverPublicKey
     ) {
         this.bindHost = bindHost;
         this.bindPort = bindPort;
@@ -44,6 +55,8 @@ public final class LibrarySettings {
         this.jdbcPassword = jdbcPassword;
         this.externalRateLimiter = externalRateLimiter;
         this.networkChaos = networkChaos;
+        this.serverPrivateKey = serverPrivateKey;
+        this.serverPublicKey = serverPublicKey;
     }
 
     public static LibrarySettings load() throws IOException {
@@ -62,6 +75,16 @@ public final class LibrarySettings {
         long extWindowMs = Long.parseLong(p.getProperty("external.rate.window.ms", "60000"));
         double dropProb = Double.parseDouble(p.getProperty("network.drop.probability", "0"));
         long delayMs = Long.parseLong(p.getProperty("network.extra.delay.ms", "0"));
+        String privatePem = readPem(p, "library.rsa.private.pem.path", "rsa-seed/server-private.pem");
+        String publicPem = readPem(p, "library.rsa.public.pem.path", "rsa-seed/server-public.pem");
+        PrivateKey privateKey;
+        PublicKey publicKey;
+        try {
+            privateKey = RsaDigitalSignature.loadPrivateKeyPem(privatePem);
+            publicKey = RsaDigitalSignature.loadPublicKeyPem(publicPem);
+        } catch (GeneralSecurityException e) {
+            throw new IOException("Invalid library RSA key material", e);
+        }
         return new LibrarySettings(
                 p.getProperty("library.bind.host", "0.0.0.0"),
                 Integer.parseInt(p.getProperty("library.bind.port", "9999")),
@@ -76,8 +99,30 @@ public final class LibrarySettings {
                 p.getProperty("jdbc.user", "root"),
                 p.getProperty("jdbc.password", ""),
                 new ExternalRateLimiter(extMax, extWindowMs),
-                new NetworkChaos(dropProb, delayMs)
+                new NetworkChaos(dropProb, delayMs),
+                privateKey,
+                publicKey
         );
+    }
+
+    private static String readPem(Properties p, String propertyKey, String defaultResource) throws IOException {
+        String configured = p.getProperty(propertyKey, "").trim();
+        if (!configured.isBlank()) {
+            if (configured.startsWith("classpath:")) {
+                return readClasspath(LibrarySettings.class.getClassLoader(), configured.substring("classpath:".length()));
+            }
+            return java.nio.file.Files.readString(Path.of(configured), StandardCharsets.UTF_8);
+        }
+        return readClasspath(LibrarySettings.class.getClassLoader(), defaultResource);
+    }
+
+    private static String readClasspath(ClassLoader loader, String resourcePath) throws IOException {
+        try (InputStream in = loader.getResourceAsStream(resourcePath)) {
+            if (in == null) {
+                return RsaKeyResources.readClasspathPem(resourcePath);
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     public String bindHost() {
@@ -118,5 +163,13 @@ public final class LibrarySettings {
 
     public NetworkChaos networkChaos() {
         return networkChaos;
+    }
+
+    public PrivateKey serverPrivateKey() {
+        return serverPrivateKey;
+    }
+
+    public PublicKey serverPublicKey() {
+        return serverPublicKey;
     }
 }

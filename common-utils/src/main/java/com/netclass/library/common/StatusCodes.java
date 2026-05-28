@@ -13,6 +13,7 @@ public final class StatusCodes {
     public static final int ERR_MAC_INVALID = 201;
     public static final int ERR_TICKET_EXPIRED = 202;
     public static final int ERR_REPLAY_DETECTED = 203;
+    public static final int ERR_SIGNATURE_INVALID = 204;
 
     public static final int ERR_LEVEL_DENIED = 301;
     public static final int ERR_OUTNET_LIMIT = 302;
