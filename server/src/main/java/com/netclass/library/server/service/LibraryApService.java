@@ -75,7 +75,7 @@ public final class LibraryApService {
             LibraryBusinessService.BusinessOutcome outcome =
                     businessService.dispatch(ticket, request, externalNetwork);
             return finishAndBuild(outcome.status(), outcome.message(), null, ticket, externalNetwork, action,
-                    request.resourceId() > 0 ? request.resourceId() : null, outcome.result(), evidence);
+                    request.resourceId(), outcome.result(), evidence);
         }
 
         ResourceEntity resource = resolveResource(request);
@@ -104,11 +104,11 @@ public final class LibraryApService {
             DecryptedTicket ticket,
             boolean externalNetwork,
             int action,
-            Integer requestResourceId,
+            int requestResourceId,
             BusinessResultPayload businessResult,
             NonRepudiationEvidence evidence
     ) {
-        Integer auditedResourceId = resource == null ? requestResourceId : resource.resourceId();
+        Integer auditedResourceId = auditResourceId(resource, requestResourceId);
         String detail = message + (businessResult == null ? "" : " | " + businessResult);
         SignedWireAp wire = buildSignedApJson(status, message, resource, ticket, externalNetwork, action, null, businessResult);
         boolean clientVerified = evidence != null
@@ -129,6 +129,15 @@ public final class LibraryApService {
         audit.append(ticket.clientId(), action, status, externalNetwork ? "EXTERNAL" : "INTERNAL",
                 auditedResourceId, detail, signatures);
         return wire.wireJson();
+    }
+
+    /** 审计日志中的 resource_id：有图书/资源时用正数 ID，否则写 NULL */
+    private static Integer auditResourceId(ResourceEntity resource, int requestResourceId) {
+        if (resource != null) {
+            int id = resource.resourceId();
+            return id > 0 ? id : null;
+        }
+        return requestResourceId > 0 ? requestResourceId : null;
     }
 
     private record SignedWireAp(

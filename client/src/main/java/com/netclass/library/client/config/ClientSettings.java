@@ -200,7 +200,12 @@ public final class ClientSettings {
             if (configured.startsWith("classpath:")) {
                 return RsaKeyResources.readClasspathPem(configured.substring("classpath:".length()));
             }
-            return java.nio.file.Files.readString(Path.of(configured), StandardCharsets.UTF_8);
+            Path file = Path.of(configured);
+            if (java.nio.file.Files.isRegularFile(file)) {
+                return java.nio.file.Files.readString(file, StandardCharsets.UTF_8);
+            }
+            // 非 classpath: 且磁盘上不存在时，按 resources 路径加载（避免工作目录不同导致启动失败）
+            return RsaKeyResources.readClasspathPem(configured.replace('\\', '/'));
         }
         return RsaKeyResources.readClasspathPem(defaultResource);
     }
