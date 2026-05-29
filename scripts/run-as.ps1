@@ -3,11 +3,10 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
 
-mvn `
-  -Dkdc.role=as `
-  -Dkdc.bind.host=0.0.0.0 `
-  -Dkdc.bind.port=8888 `
-  "-Djdbc.url=jdbc:mysql://192.168.129.224:3306/kerberos_library?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai" `
-  -Djdbc.user=root `
-  -Djdbc.password=123456 `
-  -pl kdc -am exec:java
+# 多模块 reactor 下 exec:java 会误跑父 POM；先 compile 依赖，再只对 kdc 模块 exec
+Write-Host "[run-as] Compiling kdc + dependencies..."
+& mvn -pl kdc -am compile -q
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Host "[run-as] Starting KDC role=AS on 0.0.0.0:8888 ..."
+& mvn -pl kdc exec:java '-Dkdc.role=as'

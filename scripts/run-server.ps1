@@ -3,10 +3,9 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
 
-mvn `
-  -Dlibrary.bind.host=0.0.0.0 `
-  -Dlibrary.bind.port=9999 `
-  "-Djdbc.url=jdbc:mysql://192.168.129.224:3306/kerberos_library?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai" `
-  -Djdbc.user=root `
-  -Djdbc.password=123456 `
-  -pl server -am exec:java
+Write-Host "[run-server] Compiling server + dependencies..."
+& mvn -pl server -am compile -q
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Host "[run-server] Starting Library Server on 0.0.0.0:9999 ..."
+& mvn -pl server exec:java

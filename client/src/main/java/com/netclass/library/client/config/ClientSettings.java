@@ -177,7 +177,7 @@ public final class ClientSettings {
                 Integer.parseInt(p.getProperty("tgs.port", kdcPort)),
 
                 // --- Library Server：AP_REQ 的目标地址 ---
-                p.getProperty("library.host", "192.168.234.1"),
+                p.getProperty("library.host", "192.168.129.1"),
                 Integer.parseInt(p.getProperty("library.port", "9999")),
 
                 // --- TCP 超时（毫秒）---

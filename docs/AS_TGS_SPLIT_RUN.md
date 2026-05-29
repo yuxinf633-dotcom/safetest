@@ -1,46 +1,75 @@
-# AS / TGS 直接运行
+# AS / TGS 分机运行
 
-现在已经改成直接运行，不需要手动传参数。
+## 角色与 IP
 
-## 你的电脑：192.168.129.224
+| 机器 | IP | 进程 |
+|------|-----|------|
+| 王楠（Client + AS） | 192.168.129.239 | `run-as.ps1` + `run-client.ps1` |
+| 刘紫妍（TGS + MySQL） | 192.168.129.224 | `run-tgs.ps1` + MySQL |
+| 冯宇欣（Library Server） | 192.168.129.1 | `run-server.ps1` |
 
-开 3 个 PowerShell，分别运行：
+## 重要：Maven 启动方式
 
-```powershell
-mvn -pl kdc exec:java
-```
+**不要**用 `mvn exec:java -pl kdc -am`（会误在父 POM 上执行 exec 而失败）。
 
-```powershell
-mvn -pl server exec:java
-```
-
-```powershell
-mvn -pl client exec:java
-```
-
-这台电脑上的 KDC 会自动识别为 TGS。
-
-## AS 电脑：192.168.129.239
-
-只运行：
+在项目根目录用脚本（推荐）：
 
 ```powershell
-mvn -pl kdc exec:java
+powershell -ExecutionPolicy Bypass -File scripts\run-as.ps1
+powershell -ExecutionPolicy Bypass -File scripts\run-tgs.ps1
+powershell -ExecutionPolicy Bypass -File scripts\run-client.ps1
+powershell -ExecutionPolicy Bypass -File scripts\run-server.ps1
 ```
 
-这台电脑上的 KDC 会自动识别为 AS。
+或手动两步：
 
-## 自动连接的地址
+```powershell
+mvn -pl kdc -am compile
+mvn -pl kdc exec:java '-Dkdc.role=as'    # 本机 AS
+mvn -pl kdc exec:java '-Dkdc.role=tgs'  # 224  TGS
+```
 
-客户端会自动这样发请求：
+## 192.168.129.239（你：AS + Client）
+
+终端 1 — AS：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run-as.ps1
+```
+
+成功标志：`KDC server started on 0.0.0.0:8888 role=AS`
+
+终端 2 — Client：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run-client.ps1
+```
+
+本机 `kdc/application-local.properties` 已设 `kdc.role=as`，MySQL 连 224。
+
+## 192.168.129.224（队友：TGS + MySQL）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run-tgs.ps1
+```
+
+成功标志：`role=TGS`。MySQL 监听 `0.0.0.0:3306`。
+
+## 192.168.129.1（冯宇欣：Server）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run-server.ps1
+```
+
+## 客户端请求走向
 
 ```text
 AS_REQ  -> 192.168.129.239:8888
 TGS_REQ -> 192.168.129.224:8888
-AP_REQ  -> 192.168.129.224:9999
+AP_REQ  -> 192.168.129.1:9999
 ```
 
-AS、TGS、Library Server 都默认连接你的 MySQL：
+AS、TGS、Server 的 JDBC 默认都指向 224 的 MySQL：
 
 ```properties
 jdbc.url=jdbc:mysql://192.168.129.224:3306/kerberos_library?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
@@ -48,20 +77,8 @@ jdbc.user=root
 jdbc.password=123456
 ```
 
-## 第一次只做一次
-
-数据库远程授权我已经帮你执行过了。
-
-如果另一台电脑连不上你的电脑，说明 Windows 防火墙没放行。用管理员身份打开 PowerShell，运行：
+## 防火墙（224 上 MySQL / 8888 需放行）
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\open-demo-firewall-ports.ps1
-```
-
-它会放行：
-
-```text
-3306  MySQL
-8888  TGS/KDC
-9999  Library Server
 ```

@@ -1,0 +1,12 @@
+# 复制为 application-local.properties（已在 .gitignore）
+# AS 电脑示例：
+kdc.role=as
+jdbc.url=jdbc:mysql://192.168.129.224:3306/kerberos_library?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+jdbc.user=root
+jdbc.password=123456
+
+# TGS 电脑示例：
+# kdc.role=tgs
+
+# 无 MySQL 时临时演示：
+# jdbc.url=
