@@ -12,9 +12,9 @@ import java.util.Arrays;
  */
 public final class DesCbcPkcs5 {
 
-    //DES key 长度是 8 字节
-    public static final int KEY_LENGTH_BYTES = 8;
-    public static final int IV_LENGTH_BYTES = 8;
+    
+    public static final int KEY_LENGTH_BYTES = 8;   //DES key 长度是 8 字节
+    public static final int IV_LENGTH_BYTES = 8;    //CBC 模式需要 8 字节 IV
 
     private static final String CIPHER = "DES/CBC/PKCS5Padding";
     private static final String KEY_ALGORITHM = "DES";
@@ -23,12 +23,14 @@ public final class DesCbcPkcs5 {
     private DesCbcPkcs5() {
     }
 
+    //生成 8 字节 DES key
     public static byte[] randomKey() {
         byte[] key = new byte[KEY_LENGTH_BYTES];
         RNG.nextBytes(key);
         return key;
     }
 
+    //随机生成 8 字节 IV，用 DES-CBC-PKCS5Padding 加密，返回 IV + 密文
     public static byte[] encrypt(byte[] plaintext, byte[] key8) {
         validateKey(key8);
         try {
@@ -48,6 +50,7 @@ public final class DesCbcPkcs5 {
         }
     }
 
+    //从 IV + 密文里拆出 IV 和密文，再用同一个 key 解密
     public static byte[] decrypt(byte[] ivAndCiphertext, byte[] key8) throws GeneralSecurityException {
         validateKey(key8);
         if (ivAndCiphertext == null || ivAndCiphertext.length <= IV_LENGTH_BYTES) {
@@ -61,6 +64,7 @@ public final class DesCbcPkcs5 {
         return cipher.doFinal(ciphertext);
     }
 
+    //确保 key 是 8 字节
     private static void validateKey(byte[] key8) {
         if (key8 == null || key8.length != KEY_LENGTH_BYTES) {
             throw new IllegalArgumentException("DES key must be 8 bytes");
