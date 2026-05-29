@@ -3,15 +3,10 @@ package com.netclass.library.common.crypto.edu;
 import java.math.BigInteger;
 import java.util.Random;
 
-/**
- * RSA 教学演示：质数 p/q、模数 n、公钥 e、私钥 d 的生成与加解密公式（不调用 JCE 的 KeyPairGenerator/Signature）。
- *
- * <p><b>仅用于课堂展示</b>：使用 {@link BigInteger} 做整数运算（非 JCE 密码提供者）。
- * 业务 AP 签名仍走 {@link com.netclass.library.common.crypto.RsaDigitalSignature}（JDK）。</p>
- */
+
 public final class RsaCoreEducational {
 
-    /** 演示用默认公钥指数（与 JDK RSA 常用值一致） */
+    /** 默认公钥指数 */
     public static final BigInteger DEFAULT_E = BigInteger.valueOf(65537);
 
     private static final Random RNG = new Random();
@@ -20,7 +15,7 @@ public final class RsaCoreEducational {
     }
 
   /**
-     * 教学用密钥材料：含质数、n、φ(n)、e、d。
+     * 密钥材料：含质数、n、φ(n)、e、d。
      */
     public record RsaKeyMaterial(
             BigInteger p,
@@ -40,7 +35,7 @@ public final class RsaCoreEducational {
     }
 
     /**
-     * 完整教学流程：生成质数 → n=pq → φ(n) → 选 e → 求 d。
+     * 生成质数 → n=pq → φ(n) → 选 e → 求 d。
      *
      * @param bitLength 每个质数大约位数（演示可用 16～32，勿用于生产）
      */
@@ -57,7 +52,7 @@ public final class RsaCoreEducational {
         return new RsaKeyMaterial(p, q, n, phi, e, d);
     }
 
-    /** 判断是否为质数（试除法，教学用） */
+    /** 试除法判断是否为质数 */
     public static boolean isPrimeEducational(long candidate) {
         if (candidate < 2) {
             return false;
@@ -76,7 +71,7 @@ public final class RsaCoreEducational {
         return true;
     }
 
-    /** 生成指定长度的大质数（随机奇数 + 试除校验，教学用） */
+    /** 生成指定长度的大质数（随机奇数 + 试除校验） */
     public static BigInteger generatePrime(int bitLength) {
         if (bitLength < 8) {
             throw new IllegalArgumentException("bitLength too small");
@@ -89,7 +84,7 @@ public final class RsaCoreEducational {
         }
     }
 
-    /** 大整数试除法判质数（教学演示；位数较大时较慢） */
+    /** 大整数试除法判质数 */
     public static boolean isPrimeBigIntegerEducational(BigInteger n) {
         if (n.signum() <= 0) {
             return false;
@@ -155,7 +150,7 @@ public final class RsaCoreEducational {
         return modInverse(e, phi);
     }
 
-    /** 模幂：base^exp mod mod（平方-乘算法，教学实现） */
+    /** 模幂：base^exp mod mod（平方-乘算法） */
     public static BigInteger modPow(BigInteger base, BigInteger exp, BigInteger mod) {
         BigInteger result = BigInteger.ONE;
         BigInteger b = base.mod(mod);
