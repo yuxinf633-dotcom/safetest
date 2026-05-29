@@ -38,6 +38,10 @@ public final class ClientSettings {
     // 网络连接配置
     private final String kdcHost;        // KDC服务器地址
     private final int kdcPort;           // KDC服务端口
+    private final String asHost;         // AS服务器地址
+    private final int asPort;            // AS服务端口
+    private final String tgsHost;        // TGS服务器地址
+    private final int tgsPort;           // TGS服务端口
     private final String libraryHost;    // Library服务器地址
     private final int libraryPort;       // Library服务端口
     
@@ -71,6 +75,10 @@ public final class ClientSettings {
     private ClientSettings(
             String kdcHost,
             int kdcPort,
+            String asHost,
+            int asPort,
+            String tgsHost,
+            int tgsPort,
             String libraryHost,
             int libraryPort,
             int connectTimeoutMs,
@@ -87,6 +95,10 @@ public final class ClientSettings {
     ) {
         this.kdcHost = kdcHost;
         this.kdcPort = kdcPort;
+        this.asHost = asHost;
+        this.asPort = asPort;
+        this.tgsHost = tgsHost;
+        this.tgsPort = tgsPort;
         this.libraryHost = libraryHost;
         this.libraryPort = libraryPort;
         this.connectTimeoutMs = connectTimeoutMs;
@@ -147,11 +159,22 @@ public final class ClientSettings {
             throw new IOException("Invalid library server RSA public key", e);
         }
 
+        String kdcHost = p.getProperty("kdc.host", "192.168.129.239");
+        String kdcPort = p.getProperty("kdc.port", "8888");
+
         // 步骤5: 组装不可变 ClientSettings，供全局只读使用
         return new ClientSettings(
-                // --- KDC：AS_REQ、TGS_REQ 的目标地址 ---
-                p.getProperty("kdc.host", "192.168.234.224"),
-                Integer.parseInt(p.getProperty("kdc.port", "8888")),
+                // --- KDC：兼容旧代码，默认指向 AS ---
+                kdcHost,
+                Integer.parseInt(kdcPort),
+
+                // --- AS：AS_REQ 的目标地址 ---
+                p.getProperty("as.host", kdcHost),
+                Integer.parseInt(p.getProperty("as.port", kdcPort)),
+
+                // --- TGS：TGS_REQ 的目标地址 ---
+                p.getProperty("tgs.host", kdcHost),
+                Integer.parseInt(p.getProperty("tgs.port", kdcPort)),
 
                 // --- Library Server：AP_REQ 的目标地址 ---
                 p.getProperty("library.host", "192.168.234.1"),
@@ -265,6 +288,34 @@ public final class ClientSettings {
      */
     public int kdcPort() {
         return kdcPort;
+    }
+
+    /**
+     * 获取AS服务器地址
+     */
+    public String asHost() {
+        return asHost;
+    }
+
+    /**
+     * 获取AS服务端口
+     */
+    public int asPort() {
+        return asPort;
+    }
+
+    /**
+     * 获取TGS服务器地址
+     */
+    public String tgsHost() {
+        return tgsHost;
+    }
+
+    /**
+     * 获取TGS服务端口
+     */
+    public int tgsPort() {
+        return tgsPort;
     }
 
     /**
