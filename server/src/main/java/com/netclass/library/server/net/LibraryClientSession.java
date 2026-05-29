@@ -57,7 +57,6 @@ public final class LibraryClientSession implements Runnable {
             byte[] payload = PacketCodec.verifyAndExtractPayload(frame, settings.protocolKey());
             byte msgType = PacketCodec.readMsgType(frame);
             int seq = readSeq(frame);
-            System.out.println("fyx");
             boolean externalNetwork = (frame[3] & 0x01) != 0;
 
             DistributedLogger.logHeaderBytes("LibServer", "RECV", StatusCodes.SUCCESS, seq, frame, "AP frame");
