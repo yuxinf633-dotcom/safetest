@@ -50,6 +50,13 @@ public final class KerberosSession {
     private volatile String wireApBusinessPayloadB64;   // AP阶段：业务负载（Base64）
     private volatile String wireApRepEncResponseB64;    // AP阶段：加密响应（Base64）
 
+    // ========== AP 阶段 RSA 不可否认（用于密文弹窗展示） ==========
+    private volatile String apClientCanonical;          // 客户端待签规范化串
+    private volatile String apClientSignature;          // clientSignature（Base64）
+    private volatile String apServerCanonical;          // 服务端待签规范化串
+    private volatile String apServerSignature;          // serverSignature（Base64）
+    private volatile String apServerVerifyStatus;       // 客户端验签结果说明
+
     /**
      * 清空所有会话数据
      * 用于：用户登出、切换账号、会话失效时
@@ -81,6 +88,12 @@ public final class KerberosSession {
         wireApAuthenticatorB64 = null;
         wireApBusinessPayloadB64 = null;
         wireApRepEncResponseB64 = null;
+
+        apClientCanonical = null;
+        apClientSignature = null;
+        apServerCanonical = null;
+        apServerSignature = null;
+        apServerVerifyStatus = null;
     }
     
     /**
@@ -279,5 +292,50 @@ public final class KerberosSession {
     /** 缓存 AP_REP encResponse 密文 */
     public void setWireApRepEncResponseB64(String wireApRepEncResponseB64) {
         this.wireApRepEncResponseB64 = wireApRepEncResponseB64;
+    }
+
+    /** 最近一次 AP_REQ 的 RSA 待签规范化串 */
+    public String apClientCanonical() {
+        return apClientCanonical;
+    }
+
+    public void setApClientCanonical(String apClientCanonical) {
+        this.apClientCanonical = apClientCanonical;
+    }
+
+    /** 最近一次 AP_REQ 的 clientSignature（线路明文 Base64） */
+    public String apClientSignature() {
+        return apClientSignature;
+    }
+
+    public void setApClientSignature(String apClientSignature) {
+        this.apClientSignature = apClientSignature;
+    }
+
+    /** 最近一次 AP_REP 的 RSA 待签规范化串 */
+    public String apServerCanonical() {
+        return apServerCanonical;
+    }
+
+    public void setApServerCanonical(String apServerCanonical) {
+        this.apServerCanonical = apServerCanonical;
+    }
+
+    /** 最近一次 AP_REP 的 serverSignature（线路明文 Base64） */
+    public String apServerSignature() {
+        return apServerSignature;
+    }
+
+    public void setApServerSignature(String apServerSignature) {
+        this.apServerSignature = apServerSignature;
+    }
+
+    /** 客户端对 serverSignature 的验签结果（如「通过」或失败原因） */
+    public String apServerVerifyStatus() {
+        return apServerVerifyStatus;
+    }
+
+    public void setApServerVerifyStatus(String apServerVerifyStatus) {
+        this.apServerVerifyStatus = apServerVerifyStatus;
     }
 }

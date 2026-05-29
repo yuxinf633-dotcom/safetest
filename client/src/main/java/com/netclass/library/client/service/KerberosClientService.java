@@ -740,6 +740,11 @@ public final class KerberosClientService {
                 businessEncB64
         );
         String clientSignature = RsaDigitalSignature.signBase64(clientCanonical, userPrivateKey);
+        session.setApClientCanonical(clientCanonical);
+        session.setApClientSignature(clientSignature);
+        session.setApServerCanonical(null);
+        session.setApServerSignature(null);
+        session.setApServerVerifyStatus(null);
 
         // 4. 构建AP请求体
         ApRequestPayload body = new ApRequestPayload(
@@ -827,12 +832,20 @@ public final class KerberosClientService {
                         responseTimestamp,
                         payloadJson
                 );
+                session.setApServerCanonical(serverCanonical);
+                session.setApServerSignature(serverSignature);
                 if (!RsaDigitalSignature.verifyBase64(
                         serverCanonical, serverSignature, settings.libraryServerPublicKey())) {
+                    session.setApServerVerifyStatus("失败：服务端 RSA 数字签名验签未通过");
                     return new ApExchangeResult(false, null, "服务端 RSA 数字签名验签失败",
                             StatusCodes.ERR_SIGNATURE_INVALID);
                 }
+                session.setApServerVerifyStatus("通过（使用 library.server.rsa.public.pem 验签，双向不可否认）");
                 log.accept("AP_REP 服务端 RSA 验签通过 (双向不可否认)");
+            } else {
+                session.setApServerCanonical(null);
+                session.setApServerSignature(null);
+                session.setApServerVerifyStatus("（响应无 serverSignature 字段，未验签）");
             }
             boolean ok = payload.status() == StatusCodes.SUCCESS;
             return new ApExchangeResult(ok, payload, formatPayloadForUi(payload), payload.status());
@@ -941,24 +954,26 @@ public final class KerberosClientService {
             String algorithmHtml,
             String sessionCacheHtml,
             String wireCipherHtml,
-            String cryptoCompareHtml
+            String cryptoCompareHtml,
+            String rsaHtml
     ) {
     }
 
     /**
-     * 构建密文弹窗所需的四段 HTML
-     * 1. 算法说明  2. 会话缓存  3. 线路密文  4. 加解密对照
+     * 构建密文弹窗所需的五段 HTML
+     * 1. 算法说明  2. 会话缓存  3. 线路密文  4. 加解密对照  5. RSA 不可否认
      */
     public CipherTextSections buildCipherTextSections() {
         String emptyHint = "";
         if (!hasAnyWireCipher()) {
-            emptyHint = htmlNote("尚无密文缓存，请依次完成：登录(AS) → Kerberos 页 TGS → 业务模块 AP");
+            emptyHint = htmlNote("尚无 DES 密文缓存，请依次完成：登录(AS) → Kerberos 页 TGS → 业务模块 AP");
         }
         return new CipherTextSections(
                 htmlWrap(buildAlgorithmHtml() + emptyHint),
                 htmlWrap(buildSessionCacheHtml()),
                 htmlWrap(buildWireCipherHtml()),
-                htmlWrap(buildCryptoCompareHtml())
+                htmlWrap(buildCryptoCompareHtml()),
+                htmlWrap(buildRsaHtml())
         );
     }
 
@@ -966,7 +981,8 @@ public final class KerberosClientService {
     public String formatCipherTextSummary() {
         CipherTextSections s = buildCipherTextSections();
         return stripHtml(s.algorithmHtml()) + "\n\n" + stripHtml(s.sessionCacheHtml())
-                + "\n\n" + stripHtml(s.wireCipherHtml()) + "\n\n" + stripHtml(s.cryptoCompareHtml());
+                + "\n\n" + stripHtml(s.wireCipherHtml()) + "\n\n" + stripHtml(s.cryptoCompareHtml())
+                + "\n\n" + stripHtml(s.rsaHtml());
     }
 
     /** 第一节：DES 与 Kerberos 在本课设中的用法说明 */
@@ -1038,6 +1054,37 @@ public final class KerberosClientService {
                 "JSON 业务响应",
                 session.wireApRepEncResponseB64(), session.kcV(), DecryptStyle.UTF8_JSON);
         return sb.toString();
+    }
+
+    /** 第五节：AP 阶段 RSA 数字签名（待签明文 + 线路签名 + 验签结果） */
+    private String buildRsaHtml() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(htmlHeading("AP 阶段 RSA 双向不可否认"));
+        htmlLine(sb, "算法", "RSA-SHA256（签名值以 Base64 出现在 AP JSON 中，非 DES 密文）");
+        htmlLine(sb, "客户端私钥", "rsa-keys/" + nullToDash(session.sessionUserId()) + "-private.pem");
+        htmlLine(sb, "服务端公钥", "classpath:rsa-keys/server-public.pem（验 serverSignature）");
+        if (!hasAnyRsaEvidence()) {
+            sb.append(htmlNote("尚无 RSA 签名缓存。请完成至少一次 AP 业务请求（如 Kerberos 页「AP 探测」或图书查询）后再查看。"));
+            return sb.toString();
+        }
+        htmlBlock(sb, "【C→V】待签明文（clientCanonical）",
+                "userId|action|resourceId|resourceHint|timestamp|nonce|SHA256(businessPayloadB64)\n\n"
+                        + nullToDash(session.apClientCanonical()));
+        htmlBlock(sb, "【C→V】clientSignature（线路明文 Base64）",
+                wrapPreview(session.apClientSignature(), 4000));
+        htmlBlock(sb, "【V→C】待签明文（serverCanonical）",
+                "clientId|action|status|responseTimestamp|SHA256(plainResponseJson)\n\n"
+                        + nullToDash(session.apServerCanonical()));
+        htmlBlock(sb, "【V→C】serverSignature（线路明文 Base64）",
+                wrapPreview(session.apServerSignature(), 4000));
+        htmlLine(sb, "客户端验签结果", nullToDash(session.apServerVerifyStatus()));
+        return sb.toString();
+    }
+
+    private boolean hasAnyRsaEvidence() {
+        return nonEmpty(session.apClientSignature())
+                || nonEmpty(session.apServerSignature())
+                || nonEmpty(session.apClientCanonical());
     }
 
     private static String htmlWrap(String body) {

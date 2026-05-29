@@ -270,11 +270,12 @@ public final class KerberosTracePanel extends JPanel {
 
     /**
      * 显示密文查看对话框
-     * 分标签展示四段内容：
+     * 分标签展示五段内容：
      * 1. 算法说明
      * 2. 会话缓存
      * 3. 线路密文
      * 4. 加解密对照
+     * 5. RSA 不可否认
      * 
      * @param owner 父窗口
      * @param sections 密文数据（由KerberosClientService提供）
@@ -296,6 +297,7 @@ public final class KerberosTracePanel extends JPanel {
         tabs.addTab("二、会话缓存", htmlScrollPane(sections.sessionCacheHtml()));
         tabs.addTab("三、线路密文", htmlScrollPane(sections.wireCipherHtml()));
         tabs.addTab("四、加解密对照", htmlScrollPane(sections.cryptoCompareHtml()));
+        tabs.addTab("五、RSA 不可否认", htmlScrollPane(sections.rsaHtml()));
         dialog.add(tabs, BorderLayout.CENTER);
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));

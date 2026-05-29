@@ -114,77 +114,75 @@ public final class ClientSettings {
      * @throws IOException 配置文件读取失败
      */
     public static ClientSettings load() throws IOException {
-        // 创建Properties对象
-        Properties p = new Properties();
-        
-        // 步骤1: 加载默认配置文件（classpath根目录）
+        Properties p = new Properties();  // Java 标准键值对，存所有配置项
+
+        // 步骤1: 加载 classpath 下的 application.properties（默认配置）
         try (InputStream in = ClientSettings.class.getClassLoader()
                 .getResourceAsStream("application.properties")) {
             if (in != null) {
-                p.load(in);  // 加载默认配置
-            }
-        }
-        
-        // 步骤2: 加载本地覆盖配置文件（优先级更高）
-        // 这个文件通常在 .gitignore 中，用于本地开发环境
-        try (InputStream in = ClientSettings.class.getClassLoader()
-                .getResourceAsStream("application-local.properties")) {
-            if (in != null) {
-                p.load(in);  // 覆盖默认配置
+                p.load(in);  // 例如 kdc.host、protocol.key.hex
             }
         }
 
-        // 解析网络故障模拟参数
+        // 步骤2: 加载 application-local.properties（同名 key 覆盖步骤1，联调 IP 写这里）
+        try (InputStream in = ClientSettings.class.getClassLoader()
+                .getResourceAsStream("application-local.properties")) {
+            if (in != null) {
+                p.load(in);
+            }
+        }
+
+        // 步骤3: 解析网络模拟与重试参数
         int retryMax = Integer.parseInt(p.getProperty("retry.max", "1"));
         double dropProb = Double.parseDouble(p.getProperty("network.drop.probability", "0.10"));
         long delayMs = Long.parseLong(p.getProperty("network.extra.delay.ms", "0"));
 
-        // 步骤3: 加载 RSA 配置（用户私钥目录 + Server 公钥 PEM）
+        // 步骤4: RSA — 用户私钥目录 + Server 公钥 PEM（启动失败常见点）
         Path rsaKeysDir = Path.of(p.getProperty("client.rsa.keys.dir", "rsa-keys")).toAbsolutePath();
         String serverPublicPem = readPem(p, "library.server.rsa.public.pem.path", "rsa-keys/server-public.pem");
         PublicKey serverPublicKey;
         try {
-            serverPublicKey = RsaDigitalSignature.loadPublicKeyPem(serverPublicPem);
+            serverPublicKey = RsaDigitalSignature.loadPublicKeyPem(serverPublicPem);  // PEM 字符串 → PublicKey
         } catch (GeneralSecurityException e) {
             throw new IOException("Invalid library server RSA public key", e);
         }
 
-        // 创建并返回ClientSettings实例
+        // 步骤5: 组装不可变 ClientSettings，供全局只读使用
         return new ClientSettings(
-                // KDC配置
+                // --- KDC：AS_REQ、TGS_REQ 的目标地址 ---
                 p.getProperty("kdc.host", "192.168.234.224"),
                 Integer.parseInt(p.getProperty("kdc.port", "8888")),
-                
-                // Library Server配置
+
+                // --- Library Server：AP_REQ 的目标地址 ---
                 p.getProperty("library.host", "192.168.234.1"),
                 Integer.parseInt(p.getProperty("library.port", "9999")),
-                
-                // 超时配置
+
+                // --- TCP 超时（毫秒）---
                 Integer.parseInt(p.getProperty("connect.timeout.ms", "8000")),
                 Integer.parseInt(p.getProperty("read.timeout.ms", "20000")),
-                
-                // 重试配置
+
+                // --- 重试 ---
                 retryMax,
                 parseDelays(p.getProperty("retry.delays.ms", "3000"), retryMax),
-                
-                // 帧大小限制
+
+                // --- 帧大小上限 ---
                 Integer.parseInt(p.getProperty("frame.max.bytes", "1048576")),
-                
-                // 模拟模式
+
+                // --- mock：true 时不发真实网络 ---
                 Boolean.parseBoolean(p.getProperty("client.mock.enabled", "false")),
-                
-                // 协议密钥（32字节十六进制字符串）
+
+                // --- 协议 MAC 密钥（32 字节），三端必须一致 ---
                 HeaderMac.parseProtocolKeyHex(p.getProperty(
                         "protocol.key.hex",
                         "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90")),
-                
-                // 网络故障模拟
+
+                // --- 联调：丢包/延迟模拟 ---
                 new NetworkChaos(dropProb, delayMs),
-                
-                // ST自动续租
+
+                // --- ST 过期是否自动续租 ---
                 Boolean.parseBoolean(p.getProperty("client.st.auto.renew", "true")),
 
-                // RSA 双向不可否认
+                // --- RSA ---
                 rsaKeysDir,
                 serverPublicKey
         );
@@ -195,18 +193,21 @@ public final class ClientSettings {
      * 支持 classpath: 前缀、绝对/相对文件路径，否则从 classpath 默认资源加载
      */
     private static String readPem(Properties p, String propertyKey, String defaultResource) throws IOException {
-        String configured = p.getProperty(propertyKey, "").trim();
+        String configured = p.getProperty(propertyKey, "").trim();  // 读配置项，如 classpath:rsa-keys/server-public.pem
         if (!configured.isBlank()) {
             if (configured.startsWith("classpath:")) {
+                // 显式从 jar/resources 加载
                 return RsaKeyResources.readClasspathPem(configured.substring("classpath:".length()));
             }
             Path file = Path.of(configured);
             if (java.nio.file.Files.isRegularFile(file)) {
+                // 磁盘上的绝对/相对路径
                 return java.nio.file.Files.readString(file, StandardCharsets.UTF_8);
             }
-            // 非 classpath: 且磁盘上不存在时，按 resources 路径加载（避免工作目录不同导致启动失败）
+            // 配置写了路径但当前工作目录下没有文件 → 仍尝试 classpath（避免启动失败）
             return RsaKeyResources.readClasspathPem(configured.replace('\\', '/'));
         }
+        // 未配置该项 → 使用默认 classpath 资源
         return RsaKeyResources.readClasspathPem(defaultResource);
     }
 
@@ -226,8 +227,8 @@ public final class ClientSettings {
      */
     private static List<Long> parseDelays(String csv, int retryMax) {
         List<Long> out = new ArrayList<>();
-        
-        // 解析CSV字符串
+
+        // 解析逗号分隔，如 "3000" 或 "1000,2000,3000"
         if (csv != null && !csv.isBlank()) {
             for (String part : csv.split(",")) {
                 String t = part.trim();
@@ -236,17 +237,17 @@ public final class ClientSettings {
                 }
             }
         }
-        
-        // 如果解析的延迟数量不足，用最后一个值填充
+
+        // 条数不足 retryMax 时，用最后一个值填充
         while (out.size() < retryMax) {
             out.add(out.isEmpty() ? 500L : out.get(out.size() - 1));
         }
-        
-        // 如果解析的延迟数量过多，截断
+
+        // 条数过多时截断
         if (out.size() > retryMax) {
             return new ArrayList<>(out.subList(0, retryMax));
         }
-        
+
         return out;
     }
 

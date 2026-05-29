@@ -120,14 +120,15 @@ public class ClientUI extends JFrame {
     private boolean hasSt;               // 是否已获取ST（服务票据）
     private int loggedInUserLevel;       // 用户权限级别：1-普通读者，2-馆员，3-管理员
 
-     /**
+    /**
      * 构造函数 - 初始化整个客户端界面
+     * 顺序：加载配置 → Kerberos 服务 → 各 UI 面板 → 布局
      */
     public ClientUI() throws IOException {
-        // 1. 加载配置文件（client.conf）
+        // 【第一步核心】读 application.properties + application-local.properties
         settings = ClientSettings.load();
 
-        // 2. 初始化Kerberos服务（连接KDC和Library Server）
+        // 注入配置：后续 AS/TGS/AP 均使用 settings 中的 host、密钥、超时
         kerberos = new KerberosClientService(settings, this::appendKerberosLog);
 
         // 3. 创建登录面板及事件监听
@@ -1286,22 +1287,24 @@ public class ClientUI extends JFrame {
     }
 
     /**
-    * 程序主入口
-    * 使用SwingUtilities.invokeLater确保UI在事件分发线程中创建
-    * 
-    * @param args 命令行参数（未使用）
-    */
+     * 程序主入口（JVM 启动点）
+     * 流程：EDT 线程 → 换主题 → new ClientUI()（内部 ClientSettings.load）→ 显示窗口
+     */
     public static void main(String[] args) {
+        // Swing 规定：UI 必须在事件分发线程 EDT 中创建
         SwingUtilities.invokeLater(() -> {
             try {
+                // 安装 FlatLaf 浅色主题（失败则忽略，用系统默认外观）
                 FlatLightLaf.setup();
                 UIManager.put("defaultFont", new FontUIResource(UiTheme.UI_FONT));
             } catch (Exception ignored) {
             }
             try {
+                // 构造主窗口：第 1 步 ClientSettings.load()，第 2 步 new KerberosClientService
                 ClientUI ui = new ClientUI();
-                ui.setVisible(true);
+                ui.setVisible(true);  // 显示登录界面
             } catch (Exception e) {
+                // 配置/RSA 加载失败等会在这里弹窗（如 server-public.pem 读不到）
                 JOptionPane.showMessageDialog(null, "启动失败: " + e.getMessage(), "错误",
                         JOptionPane.ERROR_MESSAGE);
             }
