@@ -12,6 +12,7 @@ import java.util.Arrays;
  */
 public final class DesCbcPkcs5 {
 
+    //DES key 长度是 8 字节
     public static final int KEY_LENGTH_BYTES = 8;
     public static final int IV_LENGTH_BYTES = 8;
 
