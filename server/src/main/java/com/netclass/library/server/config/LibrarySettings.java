@@ -71,6 +71,7 @@ public final class LibrarySettings {
                 p.load(in);
             }
         }
+        applyRuntimeOverrides(p);
         int extMax = Integer.parseInt(p.getProperty("external.rate.max", "30"));
         long extWindowMs = Long.parseLong(p.getProperty("external.rate.window.ms", "60000"));
         double dropProb = Double.parseDouble(p.getProperty("network.drop.probability", "0"));
@@ -114,6 +115,24 @@ public final class LibrarySettings {
             return java.nio.file.Files.readString(Path.of(configured), StandardCharsets.UTF_8);
         }
         return readClasspath(LibrarySettings.class.getClassLoader(), defaultResource);
+    }
+
+    private static void applyRuntimeOverrides(Properties p) {
+        overrideFromRuntime(p, "library.bind.host", "LIBRARY_BIND_HOST");
+        overrideFromRuntime(p, "library.bind.port", "LIBRARY_BIND_PORT");
+        overrideFromRuntime(p, "jdbc.url", "LIBRARY_JDBC_URL");
+        overrideFromRuntime(p, "jdbc.user", "LIBRARY_JDBC_USER");
+        overrideFromRuntime(p, "jdbc.password", "LIBRARY_JDBC_PASSWORD");
+    }
+
+    private static void overrideFromRuntime(Properties p, String propertyName, String envName) {
+        String value = System.getProperty(propertyName);
+        if (value == null || value.isBlank()) {
+            value = System.getenv(envName);
+        }
+        if (value != null && !value.isBlank()) {
+            p.setProperty(propertyName, value.trim());
+        }
     }
 
     private static String readClasspath(ClassLoader loader, String resourcePath) throws IOException {

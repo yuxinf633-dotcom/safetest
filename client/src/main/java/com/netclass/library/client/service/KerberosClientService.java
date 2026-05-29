@@ -215,11 +215,11 @@ public final class KerberosClientService {
                 settings.protocolKey()
         );
 
-        log.accept("AS_REQ -> KDC " + settings.kdcHost() + ":" + settings.kdcPort() + " seq=" + s
+        log.accept("AS_REQ -> AS " + settings.asHost() + ":" + settings.asPort() + " seq=" + s
                 + " crypto=DES");
 
         // 步骤4: 发送请求并接收响应
-        byte[] raw = tcp.sendAndReceive(settings.kdcHost(), settings.kdcPort(), frame, s);
+        byte[] raw = tcp.sendAndReceive(settings.asHost(), settings.asPort(), frame, s);
         byte[] jsonBytes = PacketCodec.verifyAndExtractPayload(raw, settings.protocolKey());
         String json = new String(jsonBytes, StandardCharsets.UTF_8);
         JsonObject rep = JsonParser.parseString(json).getAsJsonObject();
@@ -350,9 +350,9 @@ public final class KerberosClientService {
                 settings.protocolKey()
         );
 
-        log.accept("TGS_REQ -> KDC seq=" + s);
+        log.accept("TGS_REQ -> TGS " + settings.tgsHost() + ":" + settings.tgsPort() + " seq=" + s);
         // 步骤4: 发送请求
-        byte[] raw = tcp.sendAndReceive(settings.kdcHost(), settings.kdcPort(), frame, s);
+        byte[] raw = tcp.sendAndReceive(settings.tgsHost(), settings.tgsPort(), frame, s);
         byte[] jsonBytes = PacketCodec.verifyAndExtractPayload(raw, settings.protocolKey());
         String json = new String(jsonBytes, StandardCharsets.UTF_8);
         JsonObject rep = JsonParser.parseString(json).getAsJsonObject();

@@ -61,10 +61,18 @@ public final class KdcClientSession implements Runnable {
 
             //分别进入进程，接收发包内容
             KdcServiceResult outcome = switch (msgType) {
-                case ProtocolConstants.MSG_AS_REQ -> authenticationService.process(payload, extNet);
-                case ProtocolConstants.MSG_TGS_REQ -> ticketGrantingService.process(payload, extNet);
-                case ProtocolConstants.MSG_REGISTER_REQ -> registrationService.process(payload);
-                case ProtocolConstants.MSG_KDC_ADMIN_REQ -> kdcAdminService.process(payload, extNet);
+                case ProtocolConstants.MSG_AS_REQ -> settings.role().acceptsAsMessages()
+                        ? authenticationService.process(payload, extNet)
+                        : roleReject("AS_REQ", "AS");
+                case ProtocolConstants.MSG_TGS_REQ -> settings.role().acceptsTgsMessages()
+                        ? ticketGrantingService.process(payload, extNet)
+                        : roleReject("TGS_REQ", "TGS");
+                case ProtocolConstants.MSG_REGISTER_REQ -> settings.role().acceptsAsMessages()
+                        ? registrationService.process(payload)
+                        : roleReject("REGISTER_REQ", "AS");
+                case ProtocolConstants.MSG_KDC_ADMIN_REQ -> settings.role().acceptsAsMessages()
+                        ? kdcAdminService.process(payload, extNet)
+                        : roleReject("KDC_ADMIN_REQ", "AS");
                 default -> new KdcServiceResult(
                         ErrorPayload.of(StatusCodes.ERR_BAD_REQUEST, "ERR_UNKNOWN_MSG",
                                 "unsupported msgType=0x" + Integer.toHexString(msgType & 0xff)).toJsonBytes(),
@@ -98,5 +106,16 @@ public final class KdcClientSession implements Runnable {
     // 从协议帧中提取序列号字段
     private static int readSeq(byte[] frameBody) {
         return ByteBuffer.wrap(Arrays.copyOfRange(frameBody, 8, 12)).order(BIG_ENDIAN).getInt();
+    }
+
+    private KdcServiceResult roleReject(String requestName, String expectedRole) {
+        return new KdcServiceResult(
+                ErrorPayload.of(
+                        StatusCodes.ERR_BAD_REQUEST,
+                        "ERR_WRONG_KDC_ROLE",
+                        requestName + " must be sent to " + expectedRole + ", current role=" + settings.role()
+                ).toJsonBytes(),
+                ProtocolConstants.MSG_ERR
+        );
     }
 }
