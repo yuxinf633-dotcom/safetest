@@ -15,12 +15,12 @@ import com.netclass.library.common.net.WireFraming;
 import com.netclass.library.common.packet.PacketCodec;
 import com.netclass.library.server.config.LibrarySettings;
 import com.netclass.library.server.resource.ResourceRepository;
+import com.netclass.library.server.security.NonRepudiationService;
+import com.netclass.library.server.security.UserPublicKeyRepository;
 import com.netclass.library.server.service.ApAuthenticationService;
 import com.netclass.library.server.service.ApSecurityException;
 import com.netclass.library.server.service.LibraryApService;
 import com.netclass.library.server.service.ReplayProtectionService;
-import com.netclass.library.server.security.NonRepudiationService;
-import com.netclass.library.server.security.UserPublicKeyRepository;
 
 /**
  * 图书馆服务端网络会话：读包 → 认证服务 → 业务服务 → 写包。
@@ -57,6 +57,7 @@ public final class LibraryClientSession implements Runnable {
             byte[] payload = PacketCodec.verifyAndExtractPayload(frame, settings.protocolKey());
             byte msgType = PacketCodec.readMsgType(frame);
             int seq = readSeq(frame);
+            System.out.println("fyx");
             boolean externalNetwork = (frame[3] & 0x01) != 0;
 
             DistributedLogger.logHeaderBytes("LibServer", "RECV", StatusCodes.SUCCESS, seq, frame, "AP frame");
