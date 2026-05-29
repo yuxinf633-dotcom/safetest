@@ -1,13 +1,14 @@
+/**
+ * RsaKeyGenerator - 命令行生成演示 RSA 密钥对
+ *
+ * 用法：mvn -pl common-utils exec:java -Dexec.mainClass=com.netclass.library.common.crypto.RsaKeyGenerator
+ */
 package com.netclass.library.common.crypto;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 
-/**
- * Generates RSA key pairs for lab users and the library server.
- * Usage: mvn -pl common-utils exec:java -Dexec.mainClass=com.netclass.library.common.crypto.RsaKeyGenerator
- */
 public final class RsaKeyGenerator {
 
     private RsaKeyGenerator() {

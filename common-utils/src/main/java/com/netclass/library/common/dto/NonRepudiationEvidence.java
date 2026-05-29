@@ -1,7 +1,7 @@
 package com.netclass.library.common.dto;
 
 /**
- * RSA non-repudiation fields carried through AP authentication.
+ * NonRepudiationEvidence - AP 认证链路上的 RSA 证据（Server 内部传递）
  */
 public record NonRepudiationEvidence(
         String clientSignature,

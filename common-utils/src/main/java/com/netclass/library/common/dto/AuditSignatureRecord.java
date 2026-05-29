@@ -1,7 +1,7 @@
 package com.netclass.library.common.dto;
 
 /**
- * Non-repudiation evidence stored with each audit row.
+ * AuditSignatureRecord - 审计表保存的双向签名与验签结果（Server 侧）
  */
 public record AuditSignatureRecord(
         String clientSignature,

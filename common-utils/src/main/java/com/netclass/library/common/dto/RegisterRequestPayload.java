@@ -5,7 +5,7 @@ import com.google.gson.Gson;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Reader self-registration request sent to the KDC.
+ * RegisterRequestPayload - 读者自助注册（发往 KDC，含 RSA 公钥登记）
  */
 public record RegisterRequestPayload(
         String userId,

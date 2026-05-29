@@ -11,9 +11,7 @@
  */
 package com.netclass.library.common;
 
-/**
- * Cross-node constants. Align additions with the design document enum figures.
- */
+/** 三端（Client / KDC / Server）共用的协议常量，新增须与设计文档一致。 */
 public final class ProtocolConstants {
 
     public static final int HEADER_LENGTH = 24;              // 协议帧头部总长度（24字节）

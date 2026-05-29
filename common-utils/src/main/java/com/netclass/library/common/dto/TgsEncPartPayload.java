@@ -5,7 +5,7 @@ import com.google.gson.Gson;
 import java.nio.charset.StandardCharsets;
 
 /**
- * TGS_REP encrypted part visible only to the client/TGS session key.
+ * TgsEncPartPayload - TGS_REP encPart 解密后的明文（Kc_tgs 解密）
  */
 public record TgsEncPartPayload(String kcV, String serviceName, long lifetimeSec) {
     private static final Gson GSON = new Gson();

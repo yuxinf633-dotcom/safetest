@@ -2,9 +2,7 @@ package com.netclass.library.common.dto;
 
 import com.google.gson.Gson;
 
-/**
- * KDC administrator response. Kept structurally close to AP business responses for UI reuse.
- */
+/** KdcAdminResponsePayload - KDC 管理员操作响应（结构接近 AP 便于 UI 复用） */
 public record KdcAdminResponsePayload(
         int status,
         String message,

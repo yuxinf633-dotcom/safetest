@@ -1,10 +1,12 @@
+/**
+ * RsaKeyResources - 从 classpath 读取演示用 RSA PEM（rsa-seed/）
+ */
 package com.netclass.library.common.crypto;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
-/** Loads PEM material bundled on the classpath (lab seed keys). */
 public final class RsaKeyResources {
 
     private RsaKeyResources() {

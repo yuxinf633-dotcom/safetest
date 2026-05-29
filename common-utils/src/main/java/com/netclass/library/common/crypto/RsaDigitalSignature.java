@@ -1,3 +1,9 @@
+/**
+ * RsaDigitalSignature - RSA-SHA256 数字签名（AP 不可否认）
+ *
+ * 每用户一对密钥（Client 私钥签名，Server 用 KDC 登记的公钥验签）；
+ * Server 用 server-private 签回包，Client 用 server-public 验签。
+ */
 package com.netclass.library.common.crypto;
 
 import java.nio.charset.StandardCharsets;
@@ -12,9 +18,6 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 
-/**
- * RSA-SHA256 digital signatures for bidirectional non-repudiation (per-user client keys + server key).
- */
 public final class RsaDigitalSignature {
 
     public static final int DEFAULT_KEY_SIZE = 2048;
@@ -52,6 +55,7 @@ public final class RsaDigitalSignature {
         return KeyFactory.getInstance(KEY_ALG).generatePublic(new X509EncodedKeySpec(der));
     }
 
+    /** 对 canonical UTF-8 字符串签名，返回 Base64 */
     public static String signBase64(String canonical, PrivateKey privateKey) throws GeneralSecurityException {
         Signature signature = Signature.getInstance(SIGN_ALG);
         signature.initSign(privateKey);

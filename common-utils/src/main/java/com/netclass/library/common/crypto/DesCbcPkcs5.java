@@ -1,3 +1,8 @@
+/**
+ * DesCbcPkcs5 - 课设固定对称算法 DES/CBC/PKCS5Padding
+ *
+ * 线路上格式：IV(8 字节) || 密文。密钥固定 8 字节。
+ */
 package com.netclass.library.common.crypto;
 
 import javax.crypto.Cipher;
@@ -7,9 +12,6 @@ import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 
-/**
- * DES-CBC with PKCS5 padding. The wire value is IV || ciphertext.
- */
 public final class DesCbcPkcs5 {
 
     public static final int KEY_LENGTH_BYTES = 8;
@@ -22,6 +24,7 @@ public final class DesCbcPkcs5 {
     private DesCbcPkcs5() {
     }
 
+    /** 生成 8 字节随机会话密钥 */
     public static byte[] randomKey() {
         byte[] key = new byte[KEY_LENGTH_BYTES];
         RNG.nextBytes(key);

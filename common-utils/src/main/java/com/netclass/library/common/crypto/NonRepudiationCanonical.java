@@ -1,18 +1,24 @@
+/**
+ * NonRepudiationCanonical - AP 双向不可否认的待签明文格式
+ *
+ * Client 签 clientRequest → clientSignature；Server 签 serverResponse → serverSignature。
+ * 密文 businessPayload 只参与 SHA256，不把 DES 密文原文直接拼接进串。
+ */
 package com.netclass.library.common.crypto;
 
 import com.netclass.library.common.packet.HeaderMac;
 
 import java.nio.charset.StandardCharsets;
 
-/**
- * Canonical strings signed for bidirectional non-repudiation on AP exchanges.
- */
 public final class NonRepudiationCanonical {
 
     private NonRepudiationCanonical() {
     }
 
-    /** Client signs this before sending AP_REQ. */
+    /**
+     * AP_REQ 客户端待签串：
+     * userId|action|resourceId|resourceHint|requestTimestamp|requestNonce|SHA256(businessPayloadB64)
+     */
     public static String clientRequest(
             String userId,
             int action,
@@ -33,7 +39,10 @@ public final class NonRepudiationCanonical {
         );
     }
 
-    /** Server signs this before returning AP_REP. */
+    /**
+     * AP_REP 服务端待签串：
+     * clientId|action|status|responseTimestamp|SHA256(plainResponseJson)
+     */
     public static String serverResponse(
             String clientId,
             int action,

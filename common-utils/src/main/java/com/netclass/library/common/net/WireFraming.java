@@ -1,3 +1,9 @@
+/**
+ * WireFraming - TCP 长度前缀分帧
+ *
+ * 线上格式：[2 字节大端长度 N][N 字节 frameBody]
+ * frameBody = PacketCodec 组好的「24 字节头 + JSON」。
+ */
 package com.netclass.library.common.net;
 
 import java.io.DataInputStream;
@@ -6,14 +12,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-/**
- * TCP framing: 2-byte big-endian unsigned length of the following frame body (header + payload).
- */
 public final class WireFraming {
 
     private WireFraming() {
     }
 
+    /** 发送一帧：先写 uint16 长度，再写 body */
     public static void writeFrame(OutputStream out, byte[] frameBody) throws IOException {
         if (frameBody.length > 0xffff) {
             throw new IllegalArgumentException("frame exceeds uint16 length");
@@ -24,6 +28,7 @@ public final class WireFraming {
         data.flush();
     }
 
+    /** 读取一帧；超过 maxFrameBytes 抛异常防大包攻击 */
     public static byte[] readFrame(InputStream in, int maxFrameBytes) throws IOException {
         DataInputStream data = new DataInputStream(in);
         int length = data.readUnsignedShort();

@@ -5,7 +5,7 @@ import com.google.gson.Gson;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Decrypted service ticket body encrypted with the library service master key.
+ * ServiceTicketPayload - ST 票内明文（KDC 用 Library 主密钥加密后下发 ticketSt）
  */
 public record ServiceTicketPayload(
         String clientId,

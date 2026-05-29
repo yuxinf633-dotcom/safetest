@@ -5,7 +5,7 @@ import com.google.gson.Gson;
 import java.nio.charset.StandardCharsets;
 
 /**
- * KDC-side administrator command carried with a TGT and Kc_tgs authenticator.
+ * KdcAdminRequestPayload - 管理员向 KDC 下发的命令（冻结/解冻/列表等）
  */
 public record KdcAdminRequestPayload(
         String ticketTgt,
