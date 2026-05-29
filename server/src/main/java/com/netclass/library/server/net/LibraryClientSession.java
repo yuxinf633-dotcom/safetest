@@ -60,7 +60,6 @@ public final class LibraryClientSession implements Runnable {
             boolean externalNetwork = (frame[3] & 0x01) != 0;
 
             DistributedLogger.logHeaderBytes("LibServer", "RECV", StatusCodes.SUCCESS, seq, frame, "AP frame");
-System.out.println("ftx");
             String responseJson;
             byte outType;
             if (msgType == ProtocolConstants.MSG_AP_REQ) {
