@@ -43,7 +43,7 @@ main() → new ClientUI()
 | 1 | `# Kerberos library client...` | 注释：本机运行客户端的默认配置 |
 | 2 | `kdc.host=192.168.129.224` | **AS/TGS** 目标机器 IP（连刘紫妍 KDC） |
 | 3 | `kdc.port=8888` | KDC 监听端口，须与对方 `kdc.bind.port` 一致 |
-| 4 | `library.host=192.168.129.224` | **AP 业务** 目标 IP（图书馆 Server） |
+| 4 | `library.host=192.168.129.1` | **AP 业务** 目标 IP（冯宇欣 Server） |
 | 5 | `library.port=9999` | Server 监听端口 |
 | 7 | 注释 | Server 业务可能较慢，读超时不要太小 |
 | 8 | `# TCP 连接超时` | 注释 |
@@ -82,7 +82,7 @@ main() → new ClientUI()
 | 3-4 | 注释 | 说明临时联调：Server 与 KDC 同机 |
 | 6 | `kdc.host=192.168.129.224` | 本机联调 KDC IP |
 | 7 | `kdc.port=8888` | 端口 |
-| 8 | `library.host=192.168.129.224` | 本机联调 Server IP |
+| 8 | `library.host=192.168.129.1` | 本机联调 Server IP |
 | 9 | `library.port=9999` | 端口 |
 | 11 | `network.drop.probability=0.0` | 关闭丢包模拟 |
 

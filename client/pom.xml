@@ -64,6 +64,7 @@
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
                 <configuration>
+                    <skip>false</skip>
                     <!-- 程序入口：mvn -pl client exec:java 启动 ClientUI -->
                     <mainClass>com.netclass.library.client.ClientUI</mainClass>
                 </configuration>

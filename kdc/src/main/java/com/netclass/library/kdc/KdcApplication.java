@@ -19,8 +19,6 @@ public final class KdcApplication {
         Thread listener = new Thread(server, "kdc-listener");
         listener.setDaemon(false);
         listener.start();
-        System.out.println("KDC server started on " + settings.bindHost() + ":" + settings.bindPort()
-                + " role=" + settings.role());
     }
 
     // 禁止实例化，仅通过 main 入口启动
