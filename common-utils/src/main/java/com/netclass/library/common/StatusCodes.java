@@ -19,9 +19,9 @@ public final class StatusCodes {
     public static final int ERR_MAC_INVALID = 201;
     /** 安全：票据过期（Client 可自动 TGS 续 ST） */
     public static final int ERR_TICKET_EXPIRED = 202;
-    /** 安全：重放检测（Authenticator 序号/时间窗/nonce） */
+    /** 安全：重放检测（Authenticator 序号/时间窗/nonce；requestNonce 已使用） */
     public static final int ERR_REPLAY_DETECTED = 203;
-    /** 安全：RSA 数字签名无效 */
+    /** 安全：RSA 数字签名无效（缺失、格式错误或验签失败） */
     public static final int ERR_SIGNATURE_INVALID = 204;
 
     /** 业务：权限不足 */

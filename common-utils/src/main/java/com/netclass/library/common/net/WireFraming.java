@@ -17,26 +17,26 @@ public final class WireFraming {
     private WireFraming() {
     }
 
-    /** 发送一帧：先写 uint16 长度，再写 body */
+    /** 发送一帧：先写 uint16 长度，再写 body（发包函数） */
     public static void writeFrame(OutputStream out, byte[] frameBody) throws IOException {
-        if (frameBody.length > 0xffff) {
+        if (frameBody.length > 0xffff) {    // 如果这一包超过 65535 字节，就不允许发送
             throw new IllegalArgumentException("frame exceeds uint16 length");
         }
-        DataOutputStream data = new DataOutputStream(out);
-        data.writeShort((short) (frameBody.length & 0xffff));
-        data.write(frameBody);
-        data.flush();
+        DataOutputStream data = new DataOutputStream(out);// 把普通 OutputStream 包一层 DataOutputStream
+        data.writeShort((short) (frameBody.length & 0xffff));// 写 2 字节长度，告诉对方这一包有多长
+        data.write(frameBody);  // 写 frameBody 内容（协议头＋mac＋payload）
+        data.flush();   // 强制把缓冲区里的数据推出去
     }
 
-    /** 读取一帧；超过 maxFrameBytes 抛异常防大包攻击 */
+    /** 读取一帧；超过 maxFrameBytes 抛异常防大包攻击（收包函数） */
     public static byte[] readFrame(InputStream in, int maxFrameBytes) throws IOException {
-        DataInputStream data = new DataInputStream(in);
-        int length = data.readUnsignedShort();
+        DataInputStream data = new DataInputStream(in);// 包装成 DataInputStream，方便读取二进制基本类型
+        int length = data.readUnsignedShort();// 读 frameBody 长度，就是那两字节的信息
         if (length > maxFrameBytes) {
             throw new IOException("frame length too large: " + length);
         }
-        byte[] body = new byte[length];
-        readFully(data, body, 0, length);
+        byte[] body = new byte[length];     // 根据刚才读到的长度，创建一个数组
+        readFully(data, body, 0, length);   // 循环读满 length 字节（TCP 是流式传输）
         return body;
     }
 

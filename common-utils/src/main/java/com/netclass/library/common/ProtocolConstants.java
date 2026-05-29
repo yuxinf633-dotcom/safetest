@@ -13,14 +13,15 @@ package com.netclass.library.common;
 
 /** 三端（Client / KDC / Server）共用的协议常量，新增须与设计文档一致。 */
 public final class ProtocolConstants {
-
+    //①协议长度头
     public static final int HEADER_LENGTH = 24;              // 协议帧头部总长度（24字节）
     public static final int HEADER_MAC_PREFIX_LENGTH = 12;   // MAC前缀长度（12字节）
     public static final int HEADER_MAC_TAG_LENGTH = 12;      // MAC标签长度（12字节）
 
-    // DES加密算法
+    // ②DES加密算法标识
     public static final byte ALGO_DES = 0x01;
 
+//③定义消息类型
 // AS阶段（Authentication Service）
 public static final byte MSG_AS_REQ = 0x01;  // AS请求（客户端→KDC）
 public static final byte MSG_AS_REP = 0x02;  // AS响应（KDC→客户端）

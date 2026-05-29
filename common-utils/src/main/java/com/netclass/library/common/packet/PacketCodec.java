@@ -21,7 +21,7 @@ public final class PacketCodec {
     }
 
     /**
-     * 组装完整帧（帧头 + payload）
+     * 组包函数：组装完整帧（帧头 prefix+mac + payload）
      *
      * @param totalBodyLength 须等于 HEADER_LENGTH + payload.length
      * @param flagsByte       bit0=1 表示外网（影响限流等）
@@ -71,17 +71,21 @@ public final class PacketCodec {
         return frame;
     }
 
-    /** 校验帧头 MAC 并返回 JSON payload 字节 */
+    /** 解包函数：校验帧头 MAC 并返回 JSON payload 字节 */
     public static byte[] verifyAndExtractPayload(byte[] frameBody, byte[] protocolKey) {
         if (frameBody.length < HEADER_LENGTH) {
             throw new IllegalArgumentException("frame too short");
         }
+        // 取协议头，参与 MAC 计算的帧头前半部分（前 12 字节）
         byte[] prefix = Arrays.copyOfRange(frameBody, 0, HEADER_MAC_PREFIX_LENGTH);
+        // 从帧头里取出对方发来的 MAC（12 到 24 字节）
         byte[] macOnWire = Arrays.copyOfRange(frameBody, HEADER_MAC_PREFIX_LENGTH, HEADER_LENGTH);
+        // 用收到的协议头 prefix 和本地 protocolKey 再算一遍 MAC
         byte[] macCalc = HeaderMac.sign(prefix, protocolKey);
         if (!MessageDigest.isEqual(macOnWire, macCalc)) {
             throw new SecurityException("ERR_MAC_INVALID: header integrity check failed");
         }
+        // 返回第 24 字节之后的 payload
         return Arrays.copyOfRange(frameBody, HEADER_LENGTH, frameBody.length);
     }
 
