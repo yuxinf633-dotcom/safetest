@@ -9,6 +9,9 @@ import java.util.Arrays;
 
 /**
  * DES-CBC with PKCS5 padding. The wire value is IV || ciphertext.
+ *
+ * <p>课堂演示 S 盒与 16 轮 Feistel 见 {@link com.netclass.library.common.crypto.edu.DesCoreEducational}；
+ * 本类为业务路径，调用 JDK {@link javax.crypto.Cipher}。</p>
  */
 public final class DesCbcPkcs5 {
 

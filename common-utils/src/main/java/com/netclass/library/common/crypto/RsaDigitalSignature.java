@@ -15,6 +15,9 @@ import java.util.Base64;
 /**
  * RSA-SHA256 digital signatures for bidirectional non-repudiation (per-user client keys + server key).
  * RSA-SHA256 签名工具：客户端用自己的私钥签名，服务端用登记的公钥验签；服务端响应同理。
+ *
+ * <p>课堂演示质数、p/q、n、e、求 d 见 {@link com.netclass.library.common.crypto.edu.RsaCoreEducational}；
+ * 本类为业务路径，调用 JDK {@link java.security.Signature} / {@link java.security.KeyPairGenerator}。</p>
  */
 public final class RsaDigitalSignature {
 
