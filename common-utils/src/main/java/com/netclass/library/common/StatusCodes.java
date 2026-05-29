@@ -12,7 +12,9 @@ public final class StatusCodes {
 
     public static final int ERR_MAC_INVALID = 201;
     public static final int ERR_TICKET_EXPIRED = 202;
+    // 防重放校验失败：时间戳过期或 requestNonce 已被使用
     public static final int ERR_REPLAY_DETECTED = 203;
+    // RSA 签名缺失、格式错误或验签失败
     public static final int ERR_SIGNATURE_INVALID = 204;
 
     public static final int ERR_LEVEL_DENIED = 301;

@@ -14,6 +14,7 @@ import java.util.Base64;
 
 /**
  * RSA-SHA256 digital signatures for bidirectional non-repudiation (per-user client keys + server key).
+ * RSA-SHA256 签名工具：客户端用自己的私钥签名，服务端用登记的公钥验签；服务端响应同理。
  */
 public final class RsaDigitalSignature {
 
@@ -21,9 +22,11 @@ public final class RsaDigitalSignature {
     private static final String SIGN_ALG = "SHA256withRSA";
     private static final String KEY_ALG = "RSA";
 
+    // 工具类禁止实例化
     private RsaDigitalSignature() {
     }
 
+    // 生成默认 2048 位 RSA 密钥对
     public static KeyPair generateKeyPair() {
         try {
             KeyPairGenerator generator = KeyPairGenerator.getInstance(KEY_ALG);
@@ -34,24 +37,29 @@ public final class RsaDigitalSignature {
         }
     }
 
+    // 将私钥编码为 PKCS#8 PEM 文本，便于放入配置或资源文件
     public static String toPemPrivate(PrivateKey privateKey) {
         return wrapPem("PRIVATE KEY", Base64.getEncoder().encodeToString(privateKey.getEncoded()));
     }
 
+    // 将公钥编码为 X.509 PEM 文本，便于注册到 KDC 或服务端读取
     public static String toPemPublic(PublicKey publicKey) {
         return wrapPem("PUBLIC KEY", Base64.getEncoder().encodeToString(publicKey.getEncoded()));
     }
 
+    // 从 PEM 文本加载 PKCS#8 私钥
     public static PrivateKey loadPrivateKeyPem(String pem) throws GeneralSecurityException {
         byte[] der = decodePem(pem, "PRIVATE KEY");
         return KeyFactory.getInstance(KEY_ALG).generatePrivate(new PKCS8EncodedKeySpec(der));
     }
 
+    // 从 PEM 文本加载 X.509 公钥
     public static PublicKey loadPublicKeyPem(String pem) throws GeneralSecurityException {
         byte[] der = decodePem(pem, "PUBLIC KEY");
         return KeyFactory.getInstance(KEY_ALG).generatePublic(new X509EncodedKeySpec(der));
     }
 
+    // 对规范化字符串签名并返回 Base64，网络协议只传文本形式的签名
     public static String signBase64(String canonical, PrivateKey privateKey) throws GeneralSecurityException {
         Signature signature = Signature.getInstance(SIGN_ALG);
         signature.initSign(privateKey);
@@ -59,6 +67,7 @@ public final class RsaDigitalSignature {
         return Base64.getEncoder().encodeToString(signature.sign());
     }
 
+    // 验证 Base64 签名，验签失败、签名格式错误或密钥为空都统一返回 false
     public static boolean verifyBase64(String canonical, String signatureBase64, PublicKey publicKey) {
         if (canonical == null || signatureBase64 == null || signatureBase64.isBlank() || publicKey == null) {
             return false;
@@ -73,6 +82,7 @@ public final class RsaDigitalSignature {
         }
     }
 
+    // 去掉 PEM 头尾与空白字符，解出底层 DER 字节
     private static byte[] decodePem(String pem, String label) throws GeneralSecurityException {
         if (pem == null || pem.isBlank()) {
             throw new GeneralSecurityException("PEM empty");
@@ -92,6 +102,7 @@ public final class RsaDigitalSignature {
         }
     }
 
+    // 按 64 字符换行包装 PEM，保持常见密钥文件格式
     private static String wrapPem(String label, String base64Body) {
         StringBuilder sb = new StringBuilder();
         sb.append("-----BEGIN ").append(label).append("-----\n");

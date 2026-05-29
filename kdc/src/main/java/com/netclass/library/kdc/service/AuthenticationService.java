@@ -29,11 +29,13 @@ public final class AuthenticationService {
     private final KdcSettings settings;
     private final KdcDirectory directory;
 
+    // 注入 KDC 配置与用户目录依赖
     public AuthenticationService(KdcSettings settings, KdcDirectory directory) {
         this.settings = settings;
         this.directory = directory;
     }
 
+    // 处理 AS 认证请求：校验口令并签发 TGT 与 encPart
     public KdcServiceResult process(byte[] payload, boolean externalNetwork) {
         // ① 解析请求
         JsonObject req;
@@ -47,7 +49,7 @@ public final class AuthenticationService {
         }
         String userId = req.get("userId").getAsString();
         String passwordHash = req.get("passwordHash").getAsString().trim().toLowerCase();
-        String nonce = req.has("nonce") ? req.get("nonce").getAsString() : "";
+        String nonce = req.has("nonce") ? req.get("nonce").getAsString() : "";  //随机数，客户端可验包
 
         // ② 限流 + 查用户 + 验口令
         if (externalNetwork && !settings.externalRateLimiter().tryAcquire(userId)) {
@@ -77,17 +79,17 @@ public final class AuthenticationService {
             TgtTicketPayload tgtInner = new TgtTicketPayload(
                     user.userId(),
                     TGS_NAME,
-                    issuedAt,
-                    kcTgsBase64,
-                    lifetimeSec
+                    issuedAt,   //签发时间 
+                    kcTgsBase64,  //会话密钥，Kc_tgs
+                    lifetimeSec   //票据生命周期
             );
 
             byte[] tgtCipher = SessionCrypto.encryptTicket(
                     tgtInner.toJsonBytes(),
-                    settings.tgsMasterKey()
+                    settings.tgsMasterKey() //TGS主密钥
             );
 
-            // ④ 签发 encPart
+            // ④ 签发 encPart-给客户端看的加密部分
             AsEncPartPayload encInner = new AsEncPartPayload(
                     kcTgsBase64,
                     nonce,
@@ -99,7 +101,7 @@ public final class AuthenticationService {
             byte[] userKey = SessionCrypto.userKeyFromPasswordHashHex(passwordHash);
             byte[] encPartCipher = SessionCrypto.seal(
                     encInner.toJsonBytes(),
-                    userKey
+                    userKey //用户口令派生DES key
             );
 
             // ⑤ 组装响应
@@ -116,14 +118,17 @@ public final class AuthenticationService {
         }
     }
 
+    // 将 ErrorPayload 封装为错误类型的 KdcServiceResult
     private static KdcServiceResult err(ErrorPayload p) {
         return new KdcServiceResult(p.toJsonBytes(), ProtocolConstants.MSG_ERR);
     }
 
+    // 根据状态码、错误码和消息构造错误响应
     private static KdcServiceResult err(int status, String code, String message) {
         return err(ErrorPayload.of(status, code, message));
     }
 
+    // 以恒定时间比较两个密码哈希，防止时序侧信道攻击
     private static boolean constantTimeHexEquals(String a, String b) {
         try {
             byte[] ab = InMemoryKdcDirectory.userHashKeyMaterialFromPasswordHashHex(a);

@@ -31,12 +31,15 @@ public final class KdcAdminService {
     private final KdcSettings settings;
     private final KdcDirectory directory;
 
+    // 注入 KDC 配置与用户目录依赖
     public KdcAdminService(KdcSettings settings, KdcDirectory directory) {
         this.settings = settings;
         this.directory = directory;
     }
 
+    // 处理 KDC 管理请求：认证管理员身份并按命令分发执行
     public KdcServiceResult process(byte[] payload, boolean externalNetwork) {
+        // ① 解析请求
         KdcAdminRequestPayload req;
         try {
             req = KdcAdminRequestPayload.fromJson(new String(payload, StandardCharsets.UTF_8));
@@ -48,15 +51,17 @@ public final class KdcAdminService {
         }
         if (isBlank(req.ticketTgt()) || isBlank(req.authenticator()) || isBlank(req.command())) {
             return err(StatusCodes.ERR_BAD_REQUEST, "ERR_MALFORMED_JSON", "missing ticketTgt/authenticator/command");
-        }
+        }   //缺少TGT、Authenticator、命令
 
+        // ② 管理员认证
         AdminContext ctx;
         try {
-            ctx = authenticate(req);
+            ctx = authenticate(req);    //75行处
         } catch (AdminAuthException e) {
             return reply(e.status(), e.getMessage(), BusinessResultPayload.empty("error", e.getMessage()));
         }
 
+        // ③ 命令分发
         String command = req.command().trim().toUpperCase();
         return switch (command) {
             case "LIST_USERS" -> listUsers();
@@ -67,6 +72,7 @@ public final class KdcAdminService {
         };
     }
 
+    // 校验 TGT 与 Authenticator，确认调用者为管理员并返回上下文
     private AdminContext authenticate(KdcAdminRequestPayload req) throws AdminAuthException {
         JsonObject tgt = decryptTgt(req.ticketTgt());
         require(tgt, "clientId");
@@ -115,6 +121,7 @@ public final class KdcAdminService {
         return new AdminContext(admin.userId());
     }
 
+    // 解密 Base64 编码的 TGT 并解析为 JSON 对象
     private JsonObject decryptTgt(String ticketTgt) throws AdminAuthException {
         try {
             byte[] cipher = Base64.getDecoder().decode(ticketTgt);
@@ -127,6 +134,7 @@ public final class KdcAdminService {
         }
     }
 
+    // 使用 TGT 会话密钥解密 Authenticator 并解析为 DTO
     private AuthenticatorDto decryptAuthenticator(String authenticator, byte[] kcTgs) throws AdminAuthException {
         try {
             byte[] cipher = Base64.getDecoder().decode(authenticator);
@@ -149,13 +157,17 @@ public final class KdcAdminService {
         }
     }
 
+    // 列出目录中全部用户账号
     private KdcServiceResult listUsers() {
+        // ④ 返回响应-返回全部用户
         List<String> users = directory.listUsers();
         return reply(StatusCodes.SUCCESS, "KDC 用户列表",
                 BusinessResultPayload.lines("kdcUserList", "KDC 用户列表", users));
     }
 
+    // 冻结目标账号并吊销其全部有效票据以强制下线
     private KdcServiceResult freezeUser(String adminId, String targetUserId) {
+        // ④ 返回响应-冻结 + 强制下线
         if (isBlank(targetUserId)) {
             return reply(StatusCodes.ERR_BAD_REQUEST, "请提供目标账号",
                     BusinessResultPayload.empty("error", "请提供目标账号"));
@@ -173,7 +185,9 @@ public final class KdcAdminService {
                 )));
     }
 
+    // 解冻目标账号并清除其票据吊销记录
     private KdcServiceResult unfreezeUser(String targetUserId) {
+        // ④ 返回响应-解冻 + 清除票据吊销记录
         if (isBlank(targetUserId)) {
             return reply(StatusCodes.ERR_BAD_REQUEST, "请提供目标账号",
                     BusinessResultPayload.empty("error", "请提供目标账号"));
@@ -191,22 +205,26 @@ public final class KdcAdminService {
                 )));
     }
 
+    // 校验 JSON 对象中指定字段是否存在且非 null
     private static void require(JsonObject object, String field) throws AdminAuthException {
         if (!object.has(field) || object.get(field).isJsonNull()) {
             throw new AdminAuthException(StatusCodes.ERR_BAD_REQUEST, "Missing field: " + field);
         }
     }
 
+    // 判断字符串是否为 null 或空白
     private static boolean isBlank(String value) {
         return value == null || value.isBlank();
     }
 
+    // 构造 KDC 管理命令的成功或业务响应
     private static KdcServiceResult reply(int status, String message, BusinessResultPayload result) {
         KdcAdminResponsePayload payload = new KdcAdminResponsePayload(status, message, result);
         return new KdcServiceResult(payload.toJson().getBytes(StandardCharsets.UTF_8),
                 ProtocolConstants.MSG_KDC_ADMIN_REP);
     }
 
+    // 根据状态码、错误码和消息构造错误响应
     private static KdcServiceResult err(int status, String code, String message) {
         return new KdcServiceResult(
                 ErrorPayload.of(status, code, message).toJsonBytes(),
@@ -214,17 +232,20 @@ public final class KdcAdminService {
         );
     }
 
+    // 保存已通过认证的管理员用户 ID
     private record AdminContext(String adminId) {
     }
 
     private static final class AdminAuthException extends Exception {
         private final int status;
 
+        // 创建带业务状态码的管理员认证异常
         private AdminAuthException(int status, String message) {
             super(message);
             this.status = status;
         }
 
+        // 返回异常关联的业务状态码
         private int status() {
             return status;
         }
