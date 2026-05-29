@@ -103,6 +103,7 @@ public final class KdcSettings {
     public static KdcSettings load() throws IOException {
         Properties p = loadProperties();
         applyRuntimeOverrides(p);
+        applyDemoDatabaseFallback(p);
         String bindHost = p.getProperty("kdc.bind.host", "0.0.0.0");
         int bindPort = Integer.parseInt(p.getProperty("kdc.bind.port", "8888"));
         Role role = Role.parse(p.getProperty("kdc.role", "all"));
@@ -146,6 +147,18 @@ public final class KdcSettings {
             }
         }
         return p;
+    }
+
+    private static void applyDemoDatabaseFallback(Properties p) {
+        String url = p.getProperty("jdbc.url", "").trim();
+        String password = p.getProperty("jdbc.password", "");
+        if (url.isBlank() || url.contains("127.0.0.1") || url.contains("localhost") || password.isBlank()) {
+            p.setProperty("jdbc.url",
+                    "jdbc:mysql://192.168.129.224:3306/kerberos_library"
+                            + "?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai");
+            p.setProperty("jdbc.user", "root");
+            p.setProperty("jdbc.password", "123456");
+        }
     }
 
     private static void applyRuntimeOverrides(Properties p) {
