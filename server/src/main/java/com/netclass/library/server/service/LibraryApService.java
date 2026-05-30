@@ -10,10 +10,10 @@ import com.netclass.library.common.dto.BusinessResultPayload;
 import com.netclass.library.common.dto.DecryptedTicket;
 import com.netclass.library.common.dto.ErrorPayload;
 import com.netclass.library.common.dto.NonRepudiationEvidence;
-import com.netclass.library.server.book.BookEntity;
 import com.netclass.library.server.audit.AuditRepository;
 import com.netclass.library.server.authz.AuthorizationResult;
 import com.netclass.library.server.authz.AuthorizationService;
+import com.netclass.library.server.book.BookEntity;
 import com.netclass.library.server.business.LibraryBusinessService;
 import com.netclass.library.server.config.LibrarySettings;
 import com.netclass.library.server.resource.ResourceEntity;
@@ -27,7 +27,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * AP business layer: resource query/download plus library workflows.
+ * AP 业务封装层。
+ *
+ * <p>AP 认证已经通过以后，这一层负责真正执行业务：查资源、下载电子资源、提交借阅申请、
+ * 馆员审核、用户管理、安全审计等。它还负责把业务结果加密成 AP_REP，并给服务端响应做 RSA 签名。</p>
  */
 public final class LibraryApService {
 
@@ -52,6 +55,13 @@ public final class LibraryApService {
         this.revocations = RevocationRepository.create(settings);
     }
 
+    /**
+     * AP 业务总入口。
+     *
+     * <p>先检查票据是否被强制吊销；再按 action 分流：
+     * 借阅/馆员/管理员类动作进入 LibraryBusinessService，
+     * 查询/下载类动作在这里先找资源并做权限判断。</p>
+     */
     public String handle(ApAuthenticationService.ApAuthContext ctx, boolean externalNetwork) {
         var ticket = ctx.ticket();
         var request = ctx.businessRequest();
@@ -97,6 +107,11 @@ public final class LibraryApService {
                 resource, ticket, externalNetwork, action, request.resourceId(), businessResult, evidence);
     }
 
+    /**
+     * 统一收尾：生成响应、服务端签名、写审计日志，并返回最终要发给客户端的 JSON。
+     *
+     * <p>这样成功和失败都会留下审计记录，也能证明“客户端请求签名”和“服务端响应签名”是否验签通过。</p>
+     */
     private String finishAndBuild(
             int status,
             String message,
@@ -131,7 +146,7 @@ public final class LibraryApService {
         return wire.wireJson();
     }
 
-    /** 审计日志中的 resource_id：有图书/资源时用正数 ID，否则写 NULL */
+    /** 审计日志中的 resource_id：有图书/资源时用正数 ID，否则写 NULL。 */
     private static Integer auditResourceId(ResourceEntity resource, int requestResourceId) {
         if (resource != null) {
             int id = resource.resourceId();
@@ -140,6 +155,7 @@ public final class LibraryApService {
         return requestResourceId > 0 ? requestResourceId : null;
     }
 
+    /** 记录已经签名后的 AP 响应，以及后续审计需要保存的服务端签名原文。 */
     private record SignedWireAp(
             String wireJson,
             String serverSignature,
@@ -147,6 +163,7 @@ public final class LibraryApService {
     ) {
     }
 
+    /** 根据资源 ID 或搜索提示找到目标资源，权限判断和响应展示都依赖它。 */
     private ResourceEntity resolveResource(com.netclass.library.common.dto.BusinessRequest request) {
         if (request.resourceHint() != null && !request.resourceHint().isBlank()) {
             return resourceRepository.findByHint(request.resourceHint(), request.levelFilter());
@@ -154,6 +171,12 @@ public final class LibraryApService {
         return request.resourceId() > 0 ? resourceRepository.findById(request.resourceId()) : null;
     }
 
+    /**
+     * 构造业务响应载荷。
+     *
+     * <p>如果是下载动作，会读取电子资源并转成 Base64；如果只是查询，就把资源摘要和等级放进 DTO。
+     * 最后调用 wrapPayload 做 DES 加密和 RSA 回签。</p>
+     */
     private SignedWireAp buildSignedApJson(
             int status,
             String message,
@@ -206,6 +229,7 @@ public final class LibraryApService {
         return wrapPayload(payload, ticket);
     }
 
+    /** 构造带票据上下文的错误响应，例如频率限制、票据吊销等。 */
     public String buildErrorJson(int status, String message, DecryptedTicket ticket) {
         ApResponsePayload payload = new ApResponsePayload(
                 status,
@@ -225,17 +249,25 @@ public final class LibraryApService {
         return wrapPayload(payload, ticket).wireJson();
     }
 
+    /** 把数据库中的图书对象整理成 UI 可以直接展示的一行文字。 */
     private String formatBookLine(BookEntity book) {
         return book.bookId() + " | " + book.title() + " | " + book.author()
                 + " | L" + book.securityLevel()
-                + " | 可借 " + book.availableCount() + "/" + book.totalCount()
+                + " | 可借" + book.availableCount() + "/" + book.totalCount()
                 + " | " + (book.onShelf() ? "在架" : "下架");
     }
 
+    /** 没有通过 AP 认证时使用的外层错误响应，不依赖会话密钥。 */
     public static String buildWireError(int status, String code, String message) {
         return ErrorPayload.of(status, code, message).toJson();
     }
 
+    /**
+     * 把明文业务响应封装成最终 AP_REP。
+     *
+     * <p>正常 AP 响应会先用 Kc_v 做 DES 加密，再附上服务端 RSA 签名；
+     * 没有票据上下文的早期错误才会保留明文错误，方便客户端知道失败原因。</p>
+     */
     private SignedWireAp wrapPayload(ApResponsePayload payload, DecryptedTicket ticket) {
         String plain = payload.toJson();
         NonRepudiationService.SignedResponse signed = nonRepudiation.signServerResponse(

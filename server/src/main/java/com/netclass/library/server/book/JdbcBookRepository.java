@@ -9,6 +9,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * MySQL 版图书仓库。
+ *
+ * <p>所有 SQL 都围绕 lib_book 表，负责图书查询、搜索、列表和上下架更新。</p>
+ */
 final class JdbcBookRepository implements BookRepository {
 
     private final JdbcSupport jdbc;
@@ -17,6 +22,7 @@ final class JdbcBookRepository implements BookRepository {
         this.jdbc = jdbc;
     }
 
+    /** 按 book_id 查询单本图书。 */
     @Override
     public Optional<BookEntity> findById(int bookId) {
         String sql = "SELECT book_id, isbn, title, author, category, location, total_count, available_count, "
@@ -35,6 +41,7 @@ final class JdbcBookRepository implements BookRepository {
         }
     }
 
+    /** 查询在架图书，并在 Java 层按关键词和密级继续过滤。 */
     @Override
     public List<BookEntity> search(String keyword, Integer levelFilter) {
         List<BookEntity> out = new ArrayList<>();
@@ -64,6 +71,7 @@ final class JdbcBookRepository implements BookRepository {
         return out;
     }
 
+    /** 查询全部图书，馆员上下架列表使用。 */
     @Override
     public List<BookEntity> listAll() {
         List<BookEntity> out = new ArrayList<>();
@@ -81,6 +89,7 @@ final class JdbcBookRepository implements BookRepository {
         return out;
     }
 
+    /** 更新上下架状态，并按 availableDelta 调整可借数量。 */
     @Override
     public boolean updateShelf(int bookId, int shelfStatus, int availableDelta) {
         String sql = "UPDATE lib_book SET shelf_status = ?, available_count = GREATEST(0, available_count + ?) "
@@ -96,6 +105,7 @@ final class JdbcBookRepository implements BookRepository {
         }
     }
 
+    /** 把 ResultSet 当前行转换成 BookEntity。 */
     private static BookEntity map(ResultSet rs) throws Exception {
         int catalogRes = rs.getObject("catalog_res_id") == null ? -1 : rs.getInt("catalog_res_id");
         return new BookEntity(

@@ -10,6 +10,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * MySQL 版预约仓库。
+ *
+ * <p>预约数据写入 lib_reservation，列表展示时会关联 lib_book 拿到书名。</p>
+ */
 final class JdbcReservationRepository implements ReservationRepository {
 
     private final JdbcSupport jdbc;
@@ -18,6 +23,7 @@ final class JdbcReservationRepository implements ReservationRepository {
         this.jdbc = jdbc;
     }
 
+    /** 创建 WAITING 状态预约记录。 */
     @Override
     public long create(String userId, int bookId) {
         String sql = "INSERT INTO lib_reservation (user_id, book_id, status) VALUES (?, ?, 'WAITING')";
@@ -37,6 +43,7 @@ final class JdbcReservationRepository implements ReservationRepository {
         return -1;
     }
 
+    /** 按 reservation_id 查询预约详情。 */
     @Override
     public Optional<ReservationEntity> findById(long reservationId) {
         String sql = "SELECT reservation_id, user_id, book_id, status, allocated_by "
@@ -61,11 +68,13 @@ final class JdbcReservationRepository implements ReservationRepository {
         return Optional.empty();
     }
 
+    /** 查询所有待处理预约摘要。 */
     @Override
     public List<String> listWaitingSummary() {
         return listWaitingSummary(null);
     }
 
+    /** 查询待处理预约摘要，可按 bookId 筛选。 */
     @Override
     public List<String> listWaitingSummary(Integer bookId) {
         List<String> out = new ArrayList<>();
@@ -91,6 +100,7 @@ final class JdbcReservationRepository implements ReservationRepository {
         return out;
     }
 
+    /** 馆员分配预约，把状态改成 ALLOCATED 并记录处理人。 */
     @Override
     public boolean allocate(long reservationId, String librarianId) {
         String sql = "UPDATE lib_reservation SET status='ALLOCATED', allocated_by=? "

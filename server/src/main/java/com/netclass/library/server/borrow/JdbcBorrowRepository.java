@@ -8,6 +8,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * MySQL 版借阅仓库。
+ *
+ * <p>所有借阅单读写都落到 lib_borrow_order 表；涉及库存变化的操作会同时更新 lib_book。</p>
+ */
 final class JdbcBorrowRepository implements BorrowRepository {
 
     private final JdbcSupport jdbc;
@@ -16,6 +21,7 @@ final class JdbcBorrowRepository implements BorrowRepository {
         this.jdbc = jdbc;
     }
 
+    /** 创建 PENDING 借阅申请，并返回数据库生成的 order_id。 */
     @Override
     public long createPending(String userId, int bookId) {
         String sql = "INSERT INTO lib_borrow_order (user_id, book_id, status) VALUES (?, ?, 'PENDING')";
@@ -35,6 +41,7 @@ final class JdbcBorrowRepository implements BorrowRepository {
         return -1;
     }
 
+    /** 单纯批准借阅单，不处理库存；保留给内存实现和兼容流程。 */
     @Override
     public boolean approve(long orderId, String librarianId, int borrowDays) {
         String sql = "UPDATE lib_borrow_order SET status='BORROWED', approved_by=?, borrow_at=NOW(), "
@@ -50,6 +57,7 @@ final class JdbcBorrowRepository implements BorrowRepository {
         }
     }
 
+    /** 事务式批准借阅：锁定借阅单，扣减库存，再更新借阅单状态。 */
     @Override
     public boolean approveWithInventory(long orderId, String librarianId, int borrowDays) {
         String orderSql = "SELECT book_id, status FROM lib_borrow_order WHERE order_id=? FOR UPDATE";
@@ -101,6 +109,7 @@ final class JdbcBorrowRepository implements BorrowRepository {
         }
     }
 
+    /** 拒绝 PENDING 借阅申请。 */
     @Override
     public boolean reject(long orderId, String librarianId) {
         String sql = "UPDATE lib_borrow_order SET status='REJECTED', approved_by=? WHERE order_id=? AND status='PENDING'";
@@ -114,6 +123,7 @@ final class JdbcBorrowRepository implements BorrowRepository {
         }
     }
 
+    /** 给当前用户的 BORROWED 借阅单延长到期时间。 */
     @Override
     public boolean renew(String userId, int bookId, int extraDays) {
         String sql = "UPDATE lib_borrow_order SET due_at=DATE_ADD(due_at, INTERVAL ? DAY) "
@@ -129,6 +139,7 @@ final class JdbcBorrowRepository implements BorrowRepository {
         }
     }
 
+    /** 标记借阅单归还，不处理库存；保留给兼容流程。 */
     @Override
     public boolean markReturned(long orderId) {
         String sql = "UPDATE lib_borrow_order SET status='RETURNED', return_at=NOW() WHERE order_id=? AND status IN ('BORROWED','OVERDUE')";
@@ -141,6 +152,7 @@ final class JdbcBorrowRepository implements BorrowRepository {
         }
     }
 
+    /** 事务式归还：锁定借阅单，改状态，再恢复图书库存。 */
     @Override
     public boolean markReturnedWithInventory(long orderId) {
         String orderSql = "SELECT book_id, status FROM lib_borrow_order WHERE order_id=? FOR UPDATE";
@@ -191,21 +203,25 @@ final class JdbcBorrowRepository implements BorrowRepository {
         }
     }
 
+    /** 查询某个用户最近的借阅记录。 */
     @Override
     public List<BorrowOrderEntity> listByUser(String userId) {
         return queryList("SELECT * FROM lib_borrow_order WHERE user_id=? ORDER BY order_id DESC LIMIT 20", userId);
     }
 
+    /** 查询所有待馆员审核的借阅申请。 */
     @Override
     public List<BorrowOrderEntity> listPending() {
         return queryList("SELECT * FROM lib_borrow_order WHERE status='PENDING' ORDER BY order_id", null);
     }
 
+    /** 查询所有已借出或逾期未还的借阅单。 */
     @Override
     public List<BorrowOrderEntity> listBorrowed() {
         return queryList("SELECT * FROM lib_borrow_order WHERE status IN ('BORROWED','OVERDUE') ORDER BY order_id", null);
     }
 
+    /** 按 order_id 查询借阅单。 */
     @Override
     public Optional<BorrowOrderEntity> findById(long orderId) {
         String sql = "SELECT * FROM lib_borrow_order WHERE order_id=? LIMIT 1";
@@ -222,6 +238,7 @@ final class JdbcBorrowRepository implements BorrowRepository {
         return Optional.empty();
     }
 
+    /** 按图书 ID 标记一条借出记录归还，并恢复库存。 */
     @Override
     public boolean markReturnedForBook(int bookId) {
         String sql = "UPDATE lib_borrow_order SET status='RETURNED', return_at=NOW() "
@@ -243,6 +260,7 @@ final class JdbcBorrowRepository implements BorrowRepository {
         }
     }
 
+    /** 查询某个用户对某本书是否已有待审核、借出或逾期记录。 */
     @Override
     public Optional<BorrowOrderEntity> findActiveBorrow(String userId, int bookId) {
         String sql = "SELECT * FROM lib_borrow_order WHERE user_id=? AND book_id=? AND status IN ('PENDING','BORROWED','OVERDUE') LIMIT 1";
@@ -260,6 +278,7 @@ final class JdbcBorrowRepository implements BorrowRepository {
         return Optional.empty();
     }
 
+    /** 通用列表查询方法，减少 listByUser/listPending/listBorrowed 的重复代码。 */
     private List<BorrowOrderEntity> queryList(String sql, String userId) {
         List<BorrowOrderEntity> out = new ArrayList<>();
         try (Connection c = jdbc.open(); PreparedStatement ps = c.prepareStatement(sql)) {
@@ -277,6 +296,7 @@ final class JdbcBorrowRepository implements BorrowRepository {
         return out;
     }
 
+    /** 把 ResultSet 当前行转换成 BorrowOrderEntity。 */
     private static BorrowOrderEntity map(ResultSet rs) throws SQLException {
         Timestamp b = rs.getTimestamp("borrow_at");
         Timestamp d = rs.getTimestamp("due_at");

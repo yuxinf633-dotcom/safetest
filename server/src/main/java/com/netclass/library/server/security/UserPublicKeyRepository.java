@@ -11,12 +11,17 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * 用户 RSA 公钥仓库。
+ *
+ * <p>服务端验证客户端签名时，需要先根据 userId 找到该用户注册时保存的公钥。</p>
+ */
 public interface UserPublicKeyRepository {
 
-    // 根据用户 ID 查询其登记的 RSA 公钥 PEM
+    /** 根据用户 ID 查询其登记的 RSA 公钥 PEM。 */
     Optional<String> findPublicKeyPem(String userId);
 
-    // 有数据库配置时读数据库；否则使用内存种子公钥，方便本地演示
+    /** 有数据库配置时读 kdc_user_credentials；否则使用内存种子公钥。 */
     static UserPublicKeyRepository create(LibrarySettings settings) {
         if (settings.jdbcUrl() != null && !settings.jdbcUrl().isBlank()) {
             return new JdbcUserPublicKeyRepository(JdbcSupport.getOrCreate(
@@ -25,16 +30,20 @@ public interface UserPublicKeyRepository {
         return new InMemoryUserPublicKeyRepository();
     }
 
+    /**
+     * 内存版用户公钥仓库。
+     *
+     * <p>用于没有数据库时的演示账号验签，公钥和客户端资源目录里的私钥配套。</p>
+     */
     final class InMemoryUserPublicKeyRepository implements UserPublicKeyRepository {
-        // 演示账号的预置公钥，和客户端资源目录中的私钥配对
         private static final Map<String, String> KEYS = Map.of(
                 "20260001", RsaKeyResources.readClasspathPem("rsa-seed/20260001-public.pem"),
                 "20260002", RsaKeyResources.readClasspathPem("rsa-seed/20260002-public.pem"),
                 "ADMIN_01", RsaKeyResources.readClasspathPem("rsa-seed/ADMIN_01-public.pem")
         );
-        // 运行期注册的新用户公钥，仅在内存模式下保存
         private final Map<String, String> dynamic = new ConcurrentHashMap<>();
 
+        /** 先查运行期注册公钥，再查预置演示账号公钥。 */
         @Override
         public Optional<String> findPublicKeyPem(String userId) {
             if (userId == null) {
@@ -47,7 +56,7 @@ public interface UserPublicKeyRepository {
             return pem == null || pem.isBlank() ? Optional.empty() : Optional.of(pem);
         }
 
-        // 内存模式下注册用户时可调用，补充动态公钥
+        /** 内存模式注册新用户时补充动态公钥。 */
         void register(String userId, String pem) {
             if (userId != null && pem != null && !pem.isBlank()) {
                 dynamic.put(userId, pem.trim());
@@ -55,14 +64,19 @@ public interface UserPublicKeyRepository {
         }
     }
 
+    /**
+     * JDBC 版用户公钥仓库。
+     *
+     * <p>从 KDC 用户凭据表读取已启用账号的 rsa_public_key_pem。</p>
+     */
     final class JdbcUserPublicKeyRepository implements UserPublicKeyRepository {
         private final JdbcSupport jdbc;
 
-        // JDBC 模式从 KDC 用户凭据表读取已启用账号的公钥
         JdbcUserPublicKeyRepository(JdbcSupport jdbc) {
             this.jdbc = jdbc;
         }
 
+        /** 查询启用状态账号的 RSA 公钥。 */
         @Override
         public Optional<String> findPublicKeyPem(String userId) {
             String sql = "SELECT rsa_public_key_pem FROM kdc_user_credentials WHERE user_id = ? AND account_status = 1";

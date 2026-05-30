@@ -8,7 +8,9 @@ import java.sql.SQLException;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Shared HikariCP pool per jdbc URL — avoids opening a new TCP connection to remote MySQL on every query.
+ * JDBC 连接池支持类。
+ *
+ * <p>每个 jdbcUrl + user 共用一个 HikariCP 连接池，避免每条 SQL 都重新建立远程 MySQL TCP 连接。</p>
  */
 public final class JdbcSupport {
 
@@ -20,6 +22,7 @@ public final class JdbcSupport {
         this.dataSource = dataSource;
     }
 
+    /** 获取或创建某个数据库连接配置对应的共享连接池。 */
     public static JdbcSupport getOrCreate(String jdbcUrl, String user, String password) {
         if (jdbcUrl == null || jdbcUrl.isBlank()) {
             throw new IllegalArgumentException("jdbc.url is required for JDBC mode");
@@ -30,6 +33,7 @@ public final class JdbcSupport {
         return POOLS.computeIfAbsent(key, ignored -> new JdbcSupport(createDataSource(jdbcUrl, safeUser, safePassword)));
     }
 
+    /** 创建 HikariCP 数据源，并配置连接池大小、超时和生命周期。 */
     private static HikariDataSource createDataSource(String jdbcUrl, String user, String password) {
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(jdbcUrl);
@@ -44,6 +48,7 @@ public final class JdbcSupport {
         return new HikariDataSource(config);
     }
 
+    /** 从连接池借出一个数据库连接，try-with-resources 关闭后会归还到连接池。 */
     public Connection open() throws SQLException {
         return dataSource.getConnection();
     }

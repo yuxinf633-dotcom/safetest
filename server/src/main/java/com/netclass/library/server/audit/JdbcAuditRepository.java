@@ -10,6 +10,11 @@ import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * MySQL 版审计仓库。
+ *
+ * <p>负责把 AP 操作结果写入 lib_audit_log，并在管理员查看日志时复核 RSA 签名。</p>
+ */
 final class JdbcAuditRepository implements AuditRepository {
 
     private final JdbcSupport jdbc;
@@ -18,6 +23,7 @@ final class JdbcAuditRepository implements AuditRepository {
         this.jdbc = jdbc;
     }
 
+    /** 把一次业务操作和双方签名证据写入 lib_audit_log。 */
     @Override
     public void append(
             String userId,
@@ -55,6 +61,7 @@ final class JdbcAuditRepository implements AuditRepository {
         }
     }
 
+    /** 查询最近的审计日志，直接使用入库时保存的验签标记。 */
     @Override
     public List<String> recent(int limit) {
         List<String> out = new ArrayList<>();
@@ -75,6 +82,7 @@ final class JdbcAuditRepository implements AuditRepository {
         return out;
     }
 
+    /** 查询最近的审计日志，并现场重新验 RSA 签名。 */
     @Override
     public List<String> recentWithVerification(int limit, NonRepudiationService nonRepudiation) {
         List<String> out = new ArrayList<>();
@@ -95,6 +103,7 @@ final class JdbcAuditRepository implements AuditRepository {
         return out;
     }
 
+    /** 把数据库一行审计记录格式化，并现场显示客户端/服务端签名复核结果。 */
     private static String formatVerifiedRow(ResultSet rs, NonRepudiationService nr) throws java.sql.SQLException {
         String userId = rs.getString("user_id");
         String clientSig = rs.getString("client_signature");
@@ -116,6 +125,7 @@ final class JdbcAuditRepository implements AuditRepository {
                 + " " + rs.getString("detail");
     }
 
+    /** 把数据库一行审计记录格式化，使用入库时保存的验签状态。 */
     static String formatRow(ResultSet rs) throws java.sql.SQLException {
         String sigTag = signatureTag(
                 rs.getInt("client_sig_verified"),
@@ -130,6 +140,7 @@ final class JdbcAuditRepository implements AuditRepository {
                 + " " + rs.getString("detail");
     }
 
+    /** 生成审计行前面的签名状态标签。 */
     private static String signatureTag(int clientVerified, int serverVerified, String clientSig, String serverSig) {
         if (!hasText(clientSig) && !hasText(serverSig)) {
             return " [无签名]";
@@ -138,10 +149,12 @@ final class JdbcAuditRepository implements AuditRepository {
                 + " 服务端签=" + (serverVerified == 1 ? "已验" : "未验") + "]";
     }
 
+    /** 判断字符串是否非空。 */
     private static boolean hasText(String value) {
         return value != null && !value.isBlank();
     }
 
+    /** 限制入库签名原文长度，避免审计详情字段过大。 */
     private static String truncate(String value, int max) {
         if (value == null) {
             return null;

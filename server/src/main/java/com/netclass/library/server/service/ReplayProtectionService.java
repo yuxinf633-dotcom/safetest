@@ -9,7 +9,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 防重放：按 clientId 记录最大 sequence；后台定期清理过期条目。
+ * 防重放攻击服务。
+ *
+ * <p>客户端每次 AP 请求都会带 Authenticator，里面有 clientId、timestamp 和 sequence。
+ * 服务端记录每个客户端已经见过的最大 sequence，如果旧序号再次出现，就认为这是重放包。</p>
  */
 public final class ReplayProtectionService {
 
@@ -18,9 +21,13 @@ public final class ReplayProtectionService {
 
     private final ConcurrentHashMap<String, Integer> maxSeqByClient = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> lastSeenMillis = new ConcurrentHashMap<>();
-    /** 新 ST（issuedAt 变化）时重置该用户的 sequence 窗口。 */
     private final ConcurrentHashMap<String, Long> stIssuedAtByClient = new ConcurrentHashMap<>();
 
+    /**
+     * 全局共享防重放实例。
+     *
+     * <p>所有客户端连接共用它，才能发现“同一个用户在不同连接里重复提交旧包”的情况。</p>
+     */
     public static ReplayProtectionService global() {
         if (DAEMON_STARTED.compareAndSet(false, true)) {
             GLOBAL.startCleanupDaemon(30L * 60_000L, 10L * 60_000L);
@@ -28,6 +35,12 @@ public final class ReplayProtectionService {
         return GLOBAL;
     }
 
+    /**
+     * 校验 Authenticator 是否被重放。
+     *
+     * <p>如果用户拿到新的 ST，issuedAt 会变化，此时 sequence 窗口重置；
+     * 如果还是同一张 ST，则 sequence 必须严格递增。</p>
+     */
     public synchronized void verify(AuthenticatorDto authenticator, long stIssuedAtMillis) throws ApSecurityException {
         String clientId = authenticator.clientId();
         Long knownSt = stIssuedAtByClient.get(clientId);
@@ -43,6 +56,7 @@ public final class ReplayProtectionService {
         lastSeenMillis.put(clientId, System.currentTimeMillis());
     }
 
+    /** 定时清理长期没有访问的客户端记录，避免内存表一直增长。 */
     public void startCleanupDaemon(long entryTtlMs, long periodMs) {
         ScheduledExecutorService exec = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "replay-cleanup");

@@ -4,10 +4,16 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * 内存资源服务。
+ *
+ * <p>这是早期/本地模式下的资源目录，提供公开资源、内部资源、涉密资源三种等级的演示数据。</p>
+ */
 public final class ResourceService {
 
     private final Map<Integer, ResourceEntity> resources = new LinkedHashMap<>();
 
+    /** 初始化内存资源目录。 */
     public ResourceService() {
         resources.put(1001, new ResourceEntity(
                 1001,
@@ -32,10 +38,12 @@ public final class ResourceService {
                 "library-data/history_1952.txt"));
     }
 
+    /** 按资源 ID 查询资源。 */
     public ResourceEntity findById(int resourceId) {
         return resources.get(resourceId);
     }
 
+    /** 按关键词和可选等级筛选资源，返回第一条匹配结果。 */
     public ResourceEntity findByHint(String hint, Integer levelFilter) {
         String normalized = hint == null ? "" : hint.trim().toLowerCase();
         for (ResourceEntity resource : resources.values()) {
@@ -51,6 +59,7 @@ public final class ResourceService {
         return null;
     }
 
+    /** 返回全部内存资源。 */
     public Collection<ResourceEntity> listAll() {
         return resources.values();
     }
