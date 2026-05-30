@@ -6,7 +6,8 @@
  * 2. 显示当前票据状态（TGT/ST的过期时间）
  * 3. 提供手动执行AS/TGS/AP的调试按钮
  * 4. 记录协议交互日志
- * 5. 查看密文和加解密说明（弹窗）
+ * 5. 展示 SEND/RECV 协议报文（24 字节帧头 + Payload 预览）
+ * 6. 查看密文和加解密说明（弹窗）
  * 
  * 用途：开发联调、协议学习、问题排查
  */
@@ -22,7 +23,7 @@ import javax.swing.text.JTextComponent;
 import java.awt.*;
 
 /**
- * Kerberos 协议联调页：六步状态、票据、日志；密文仅在「查看密文」弹窗中展示。
+ * Kerberos 协议联调页：六步状态、票据、联调日志、线路报文、AP 结果；密文仅在「查看密文」弹窗中展示。
  */
 public final class KerberosTracePanel extends JPanel {
 
@@ -54,6 +55,7 @@ public final class KerberosTracePanel extends JPanel {
      // 结果显示和日志区域
     private final JTextArea resultArea = new JTextArea();  // AP响应结果
     private final JTextArea logArea = new JTextArea();     // 联调日志
+    private final JTextArea packetArea = new JTextArea();  // 协议报文（SEND/RECV）
 
     /**
      * 构造函数 - 构建Kerberos调试面板
@@ -126,10 +128,23 @@ public final class KerberosTracePanel extends JPanel {
         logArea.setCaretPosition(logArea.getDocument().getLength());
     }
 
+    /** 追加一条线路报文记录（由 TcpExchange 在 SEND/RECV 时回调） */
+    public void appendPacket(String message) {
+        if (message == null || message.isBlank()) {
+            return;
+        }
+        packetArea.append(message);
+        if (packetArea.getDocument().getLength() > 48000) {
+            packetArea.setText(packetArea.getText().substring(packetArea.getText().length() - 32000));
+        }
+        packetArea.setCaretPosition(packetArea.getDocument().getLength());
+    }
+
     // 清空AP结果和日志区域
     public void clearOutput() {
         setResult("");
         logArea.setText("");
+        packetArea.setText("");
     }
 
     // 构建顶部区域
@@ -169,7 +184,7 @@ public final class KerberosTracePanel extends JPanel {
         toolbar.add(apBtn);
         toolbar.add(cipherBtn);
         // 操作提示
-        JLabel tip = new JLabel("密文、缓存、解密对照请点击「查看密文」");
+        JLabel tip = new JLabel("下方「协议报文」区实时显示 SEND/RECV；密文详解点「查看密文」");
         tip.setFont(TRACE_UI);
         tip.setForeground(new Color(110, 120, 140));
         toolbar.add(tip);
@@ -195,14 +210,21 @@ public final class KerberosTracePanel extends JPanel {
         // 票据状态栏
         body.add(buildTicketBar(), BorderLayout.NORTH);
 
-        // 日志和结果分左右两部分展示
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
-        split.setResizeWeight(0.42);
-        split.setDividerSize(7);
-        split.setOpaque(false);
-        split.setLeftComponent(buildLogPanel());
-        split.setRightComponent(buildApResultPanel());
-        body.add(split, BorderLayout.CENTER);
+        // 上：联调日志 + AP 结果；下：协议报文（老师要求在 UI 上看到报文）
+        JSplitPane upper = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
+        upper.setResizeWeight(0.38);
+        upper.setDividerSize(7);
+        upper.setOpaque(false);
+        upper.setLeftComponent(buildLogPanel());
+        upper.setRightComponent(buildApResultPanel());
+
+        JSplitPane main = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
+        main.setResizeWeight(0.32);
+        main.setDividerSize(7);
+        main.setOpaque(false);
+        main.setTopComponent(upper);
+        main.setBottomComponent(buildPacketPanel());
+        body.add(main, BorderLayout.CENTER);
         return body;
     }
 
@@ -231,6 +253,19 @@ public final class KerberosTracePanel extends JPanel {
         logArea.setBorder(new EmptyBorder(8, 10, 8, 10));
         JScrollPane scroll = new JScrollPane(logArea);
         scroll.setBorder(titledBorder("联调日志"));
+        scroll.getVerticalScrollBar().setUnitIncrement(18);
+        panel.add(scroll, BorderLayout.CENTER);
+        return panel;
+    }
+
+    private JPanel buildPacketPanel() {
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setOpaque(false);
+        styleTraceTextArea(packetArea);
+        packetArea.setBorder(new EmptyBorder(8, 10, 8, 10));
+        packetArea.setText("（登录、TGS、图书查询等操作后，此处显示 SEND/RECV 报文：24 字节帧头十六进制 + Payload 预览）\n");
+        JScrollPane scroll = new JScrollPane(packetArea);
+        scroll.setBorder(titledBorder("协议报文（线路 SEND / RECV）"));
         scroll.getVerticalScrollBar().setUnitIncrement(18);
         panel.add(scroll, BorderLayout.CENTER);
         return panel;

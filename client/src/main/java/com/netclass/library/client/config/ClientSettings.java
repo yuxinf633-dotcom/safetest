@@ -115,97 +115,92 @@ public final class ClientSettings {
     }
 
     /**
-     * 加载配置文件（静态工厂方法）
-     * 加载顺序：
-     * 1. 先加载 application.properties（默认配置）
-     * 2. 再加载 application-local.properties（本地覆盖配置）
-     * 
-     * 这样允许开发人员在本地覆盖配置而不影响版本控制
-     * 
-     * @return ClientSettings实例
-     * @throws IOException 配置文件读取失败
+     * 【Client 启动第 1 步】加载配置文件并构造不可变 ClientSettings。
+     *
+     * 加载顺序（后者覆盖前者）：
+     *   application.properties        → 团队默认，提交 Git
+     *   application-local.properties  → 本机联调 IP，不提交 Git
+     *
+     * 调用链：ClientUI 构造 → ClientSettings.load() → new KerberosClientService(settings, …)
      */
     public static ClientSettings load() throws IOException {
-        Properties p = new Properties();  // Java 标准键值对，存所有配置项
+        // Properties：键值对容器，例如 as.host=192.168.129.239
+        Properties p = new Properties();
 
-        // 步骤1: 加载 classpath 下的 application.properties（默认配置）
+        // ── 1/5 读默认配置（打进 jar 的 resources/application.properties）──
         try (InputStream in = ClientSettings.class.getClassLoader()
                 .getResourceAsStream("application.properties")) {
             if (in != null) {
-                p.load(in);  // 例如 kdc.host、protocol.key.hex
+                p.load(in);
             }
+            // 若 in==null：jar 里缺文件，后面会用代码里的默认值
         }
 
-        // 步骤2: 加载 application-local.properties（同名 key 覆盖步骤1，联调 IP 写这里）
+        // ── 2/5 读本机覆盖（resources/application-local.properties，gitignore）──
         try (InputStream in = ClientSettings.class.getClassLoader()
                 .getResourceAsStream("application-local.properties")) {
             if (in != null) {
-                p.load(in);
+                p.load(in);  // 同名 key 会覆盖上一步，例如 library.host
             }
+            // 本机没有这个文件也正常，只用默认配置即可
         }
 
-        // 步骤3: 解析网络模拟与重试参数
+        // ── 3/5 解析重试与联调用的「故意丢包/延迟」──
         int retryMax = Integer.parseInt(p.getProperty("retry.max", "1"));
         double dropProb = Double.parseDouble(p.getProperty("network.drop.probability", "0.10"));
         long delayMs = Long.parseLong(p.getProperty("network.extra.delay.ms", "0"));
 
-        // 步骤4: RSA — 用户私钥目录 + Server 公钥 PEM（启动失败常见点）
+        // ── 4/5 RSA：AP 阶段数字签名用（用户私钥目录 + Server 公钥 PEM）──
         Path rsaKeysDir = Path.of(p.getProperty("client.rsa.keys.dir", "rsa-keys")).toAbsolutePath();
         String serverPublicPem = readPem(p, "library.server.rsa.public.pem.path", "rsa-keys/server-public.pem");
         PublicKey serverPublicKey;
         try {
-            serverPublicKey = RsaDigitalSignature.loadPublicKeyPem(serverPublicPem);  // PEM 字符串 → PublicKey
+            serverPublicKey = RsaDigitalSignature.loadPublicKeyPem(serverPublicPem);
         } catch (GeneralSecurityException e) {
+            // PEM 格式错误或文件缺失时，Client 无法启动（答辩前确认 server-public.pem 在 resources）
             throw new IOException("Invalid library server RSA public key", e);
         }
 
+        // kdc.host 兼容旧代码；AS/TGS 拆分后 AS_REQ 实际用 as.host
         String kdcHost = p.getProperty("kdc.host", "192.168.129.239");
         String kdcPort = p.getProperty("kdc.port", "8888");
 
-        // 步骤5: 组装不可变 ClientSettings，供全局只读使用
+        // ── 5/5 组装 ClientSettings（全部 final，之后只读）──
         return new ClientSettings(
-                // --- KDC：兼容旧代码，默认指向 AS ---
                 kdcHost,
                 Integer.parseInt(kdcPort),
 
-                // --- AS：AS_REQ 的目标地址 ---
+                // AS：登录 sendAsRequest → tcp 连 asHost:asPort（你本机 239）
                 p.getProperty("as.host", kdcHost),
                 Integer.parseInt(p.getProperty("as.port", kdcPort)),
 
-                // --- TGS：TGS_REQ 的目标地址 ---
+                // TGS：sendTgsRequest → tcp 连 tgsHost:tgsPort（224）
                 p.getProperty("tgs.host", kdcHost),
                 Integer.parseInt(p.getProperty("tgs.port", kdcPort)),
 
-                // --- Library Server：AP_REQ 的目标地址 ---
+                // AP：sendApRequest → tcp 连 libraryHost:libraryPort（冯宇欣 .1）
                 p.getProperty("library.host", "192.168.129.1"),
                 Integer.parseInt(p.getProperty("library.port", "9999")),
 
-                // --- TCP 超时（毫秒）---
                 Integer.parseInt(p.getProperty("connect.timeout.ms", "8000")),
                 Integer.parseInt(p.getProperty("read.timeout.ms", "20000")),
 
-                // --- 重试 ---
                 retryMax,
                 parseDelays(p.getProperty("retry.delays.ms", "3000"), retryMax),
 
-                // --- 帧大小上限 ---
                 Integer.parseInt(p.getProperty("frame.max.bytes", "1048576")),
 
-                // --- mock：true 时不发真实网络 ---
                 Boolean.parseBoolean(p.getProperty("client.mock.enabled", "false")),
 
-                // --- 协议 MAC 密钥（32 字节），三端必须一致 ---
+                // 三端 protocol.key.hex 必须一致，否则 MAC 校验失败
                 HeaderMac.parseProtocolKeyHex(p.getProperty(
                         "protocol.key.hex",
                         "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90")),
 
-                // --- 联调：丢包/延迟模拟 ---
                 new NetworkChaos(dropProb, delayMs),
 
-                // --- ST 过期是否自动续租 ---
                 Boolean.parseBoolean(p.getProperty("client.st.auto.renew", "true")),
 
-                // --- RSA ---
                 rsaKeysDir,
                 serverPublicKey
         );

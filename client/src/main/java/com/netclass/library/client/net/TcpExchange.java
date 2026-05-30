@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * TCP请求/响应交换器
@@ -32,13 +33,19 @@ public final class TcpExchange {
 
     // 客户端配置（包含超时、重试、网络模拟等参数）
     private final ClientSettings settings;
+    private final Consumer<String> wirePacketLog;
+
+    public TcpExchange(ClientSettings settings) {
+        this(settings, null);
+    }
 
     /**
-     * 构造函数
-     * @param settings 客户端配置
+     * @param wirePacketLog 非 null 时将 SEND/RECV 报文摘要写入 UI（Kerberos 调试页）
      */
-    public TcpExchange(ClientSettings settings) {
+    public TcpExchange(ClientSettings settings, Consumer<String> wirePacketLog) {
         this.settings = settings;
+        this.wirePacketLog = wirePacketLog != null ? wirePacketLog : s -> {
+        };
     }
 
     /**
@@ -56,6 +63,7 @@ public final class TcpExchange {
      * @throws IOException 网络异常
      */
     public byte[] sendOnce(String host, int port, byte[] frameBody, int sequenceForLog) throws IOException {
+        wirePacketLog.accept(WirePacketUiFormatter.formatSend(host, port, frameBody, sequenceForLog));
         // ========== 步骤1: 模拟出站丢包 ==========
         if (settings.networkChaos().shouldDropOutbound()) {
             DistributedLogger.logEvent("Client", "SEND", StatusCodes.ERR_NET_TIMEOUT, sequenceForLog,
@@ -88,9 +96,13 @@ public final class TcpExchange {
                             (byte) 0, String.valueOf(sequenceForLog), "simulated inbound packet drop");
                     throw new IOException("simulated packet loss (inbound) seq=" + sequenceForLog);
                 }
-                
+
+                wirePacketLog.accept(WirePacketUiFormatter.formatRecv(host, port, response, sequenceForLog));
                 return response;
             }
+        } catch (IOException e) {
+            wirePacketLog.accept(WirePacketUiFormatter.formatError(host, port, frameBody, sequenceForLog, e.getMessage()));
+            throw e;
         } catch (InterruptedException e) {
             // 处理线程中断
             Thread.currentThread().interrupt();

@@ -29,6 +29,7 @@ import com.netclass.library.common.packet.PacketCodec;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
+import java.util.function.Consumer;
 
 /**
  * 向 KDC 注册新用户
@@ -41,8 +42,12 @@ public final class ClientRegistrationService {
     private final UserRsaKeyStore rsaKeyStore;   // RSA 密钥存储
 
     public ClientRegistrationService(ClientSettings settings) {
+        this(settings, null);
+    }
+
+    public ClientRegistrationService(ClientSettings settings, Consumer<String> wirePacketLog) {
         this.settings = settings;
-        this.tcp = new TcpExchange(settings);
+        this.tcp = new TcpExchange(settings, wirePacketLog);
         this.rsaKeyStore = new UserRsaKeyStore(settings.rsaKeysDirectory());
     }
 

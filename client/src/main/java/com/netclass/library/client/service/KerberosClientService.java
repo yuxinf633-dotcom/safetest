@@ -78,8 +78,12 @@ public final class KerberosClientService {
      * @param log 日志消费者（用于将日志输出到UI）
      */
     public KerberosClientService(ClientSettings settings, Consumer<String> log) {
+        this(settings, log, null);
+    }
+
+    public KerberosClientService(ClientSettings settings, Consumer<String> log, Consumer<String> wirePacketLog) {
         this.settings = settings;
-        this.tcp = new TcpExchange(settings);
+        this.tcp = new TcpExchange(settings, wirePacketLog);
         this.rsaKeyStore = new UserRsaKeyStore(settings.rsaKeysDirectory());
         this.log = log != null ? log : s -> {
         };

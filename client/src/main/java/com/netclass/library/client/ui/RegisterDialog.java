@@ -18,6 +18,7 @@ import com.netclass.library.client.service.ClientRegistrationService;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.function.Consumer;
 
 /**
  * 模态注册对话框
@@ -30,6 +31,7 @@ public final class RegisterDialog extends JDialog {
     private final JPasswordField passwordField = new JPasswordField(16);
     private final JPasswordField confirmField = new JPasswordField(16);
     private final JLabel hintLabel = new JLabel(" ");
+    private final Consumer<String> wirePacketLog;
     private boolean registered;  // 是否注册成功
 
     /**
@@ -38,7 +40,13 @@ public final class RegisterDialog extends JDialog {
      * @param settings 客户端配置（KDC 地址、RSA 目录等）
      */
     public RegisterDialog(Frame owner, ClientSettings settings) {
+        this(owner, settings, null);
+    }
+
+    public RegisterDialog(Frame owner, ClientSettings settings, Consumer<String> wirePacketLog) {
         super(owner, "读者注册", true);
+        this.wirePacketLog = wirePacketLog != null ? wirePacketLog : s -> {
+        };
         setLayout(new BorderLayout(12, 12));
         ((JComponent) getContentPane()).setBorder(BorderFactory.createEmptyBorder(16, 20, 12, 20));
 
@@ -126,7 +134,7 @@ public final class RegisterDialog extends JDialog {
         hintLabel.setForeground(new Color(90, 98, 112));
         hintLabel.setText("正在注册…");
         // 步骤2: 后台向 KDC 注册
-        ClientRegistrationService reg = new ClientRegistrationService(settings);
+        ClientRegistrationService reg = new ClientRegistrationService(settings, wirePacketLog);
         SwingWorker<Void, Void> worker = new SwingWorker<>() {
             @Override
             protected Void doInBackground() throws Exception {
