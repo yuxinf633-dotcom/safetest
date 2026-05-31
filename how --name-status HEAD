@@ -1,0 +1,11 @@
+[33mf277a2e[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmaster[m[33m, [m[1;31morigin/master[m[33m, [m[1;31morigin/HEAD[m[33m)[m Replace DES CBC wrapper with manual ECB implementation
+ .../client/service/KerberosClientService.java      |  2 [32m+[m[31m-[m
+ .../library/common/crypto/DesCbcPkcs5.java         | 97 [32m++++++++++++++[m[31m--------[m
+ .../library/common/crypto/SessionCrypto.java       |  4 [32m+[m[31m-[m
+ .../library/common/crypto/edu/CryptoLabDemo.java   |  8 [32m+[m[31m-[m
+ .../common/crypto/edu/DesCoreEducational.java      | 20 [32m+++[m[31m--[m
+ .../library/common/crypto/SessionCryptoTest.java   | 31 [32m+++++++[m
+ docs/ADVANCED_FEATURES.md                          |  2 [32m+[m[31m-[m
+ .../library/kdc/service/AuthenticationService.java |  2 [32m+[m[31m-[m
+ .../library/kdc/service/TicketGrantingService.java |  2 [32m+[m[31m-[m
+ 9 files changed, 117 insertions(+), 51 deletions(-)
