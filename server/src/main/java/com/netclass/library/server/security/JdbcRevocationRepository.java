@@ -6,6 +6,11 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 
+/**
+ * MySQL 版票据吊销仓库。
+ *
+ * <p>Library Server 通过它读取 KDC 写入的 kdc_ticket_revocation 表，实现强制下线。</p>
+ */
 final class JdbcRevocationRepository implements RevocationRepository {
 
     private final JdbcSupport jdbc;
@@ -14,6 +19,7 @@ final class JdbcRevocationRepository implements RevocationRepository {
         this.jdbc = jdbc;
     }
 
+    /** 查询吊销时间，如果票据签发时间早于吊销时间，就认为票据不可继续使用。 */
     @Override
     public boolean isTicketRevoked(String userId, long ticketIssuedAtMillis) {
         String sql = "SELECT revoked_at FROM kdc_ticket_revocation WHERE user_id = ? LIMIT 1";

@@ -10,6 +10,7 @@ import java.io.IOException;
  */
 public final class KdcApplication {
 
+    // 加载配置、启动 TCP 监听并注册优雅关闭钩子
     public static void main(String[] args) throws IOException {
         KdcSettings settings = KdcSettings.load();
         KdcTcpServer server = new KdcTcpServer(settings);
@@ -20,6 +21,7 @@ public final class KdcApplication {
         listener.start();
     }
 
+    // 禁止实例化，仅通过 main 入口启动
     private KdcApplication() {
     }
 }

@@ -29,13 +29,20 @@ public final class KdcTcpServer implements Runnable {
     public void run() {
         try (ServerSocket ss = new ServerSocket()) {
             ss.bind(new InetSocketAddress(settings.bindHost(), settings.bindPort()));
-            System.out.println("KDC listening on " + settings.bindHost() + ":" + settings.bindPort());
+            System.out.println("KDC server started on " + settings.bindHost() + ":" + settings.bindPort()
+                    + " role=" + settings.role());
             while (!Thread.interrupted()) {
                 Socket socket = ss.accept();
                 workers.submit(new KdcClientSession(socket, settings));
             }
         } catch (IOException e) {
             System.err.println("KDC server stopped: " + e.getMessage());
+            if (e.getMessage() != null && e.getMessage().contains("Address already in use")) {
+                System.err.println("Port " + settings.bindPort() + " is in use. "
+                        + "Close the previous KDC/Java process or run: netstat -ano | findstr :"
+                        + settings.bindPort());
+            }
+            System.exit(1);
         } finally {
             workers.shutdown();
         }

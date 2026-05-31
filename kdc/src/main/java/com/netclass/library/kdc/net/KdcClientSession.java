@@ -33,6 +33,7 @@ public final class KdcClientSession implements Runnable {
     private final RegistrationService registrationService;
     private final KdcAdminService kdcAdminService;
 
+    // 初始化客户端会话，创建目录与各业务服务实例
     public KdcClientSession(Socket socket, KdcSettings settings) {
         this.socket = socket;
         this.settings = settings;
@@ -43,30 +44,43 @@ public final class KdcClientSession implements Runnable {
         this.kdcAdminService = new KdcAdminService(settings, directory);
     }
 
+    // 读取请求帧，按消息类型分发到对应服务并写回响应
     @Override
     public void run() {
         try (Socket s = socket) {
+            //调用收包函数
             byte[] frame = WireFraming.readFrame(s.getInputStream(), settings.frameMaxBytes());
+            //解包，校验header并提取出payload
             byte[] payload = PacketCodec.verifyAndExtractPayload(frame, settings.protocolKey());
-            byte msgType = PacketCodec.readMsgType(frame);
-            int seq = readSeq(frame);
-            boolean extNet = (frame[3] & 0x01) != 0;
+            byte msgType = PacketCodec.readMsgType(frame);  //从协议帧头里读取消息类型（四种）
+            int seq = readSeq(frame);   //提取列号字段，有定义
+            boolean extNet = (frame[3] & 0x01) != 0;//如果 frame[3] 的最低位是 1，说明是外网请求。反之
 
             DistributedLogger.logHeaderBytes("KDC", "RECV", StatusCodes.SUCCESS, seq, frame,
                     "msgType=0x" + Integer.toHexString(msgType & 0xff));
 
+            //分别进入进程，接收发包内容
             KdcServiceResult outcome = switch (msgType) {
-                case ProtocolConstants.MSG_AS_REQ -> authenticationService.process(payload, extNet);
-                case ProtocolConstants.MSG_TGS_REQ -> ticketGrantingService.process(payload, extNet);
-                case ProtocolConstants.MSG_REGISTER_REQ -> registrationService.process(payload);
-                case ProtocolConstants.MSG_KDC_ADMIN_REQ -> kdcAdminService.process(payload, extNet);
+                case ProtocolConstants.MSG_AS_REQ -> settings.role().acceptsAsMessages()
+                        ? authenticationService.process(payload, extNet)
+                        : roleReject("AS_REQ", "AS");
+                case ProtocolConstants.MSG_TGS_REQ -> settings.role().acceptsTgsMessages()
+                        ? ticketGrantingService.process(payload, extNet)
+                        : roleReject("TGS_REQ", "TGS");
+                case ProtocolConstants.MSG_REGISTER_REQ -> settings.role().acceptsAsMessages()
+                        ? registrationService.process(payload)
+                        : roleReject("REGISTER_REQ", "AS");
+                case ProtocolConstants.MSG_KDC_ADMIN_REQ -> settings.role().acceptsAsMessages()
+                        ? kdcAdminService.process(payload, extNet)
+                        : roleReject("KDC_ADMIN_REQ", "AS");
                 default -> new KdcServiceResult(
                         ErrorPayload.of(StatusCodes.ERR_BAD_REQUEST, "ERR_UNKNOWN_MSG",
                                 "unsupported msgType=0x" + Integer.toHexString(msgType & 0xff)).toJsonBytes(),
                         ProtocolConstants.MSG_ERR
                 );
             };
-
+            
+            //组包！ 组了header（协议头prefix＋mac）＋payload
             byte[] outFrame = PacketCodec.buildFrame(
                     ProtocolConstants.HEADER_LENGTH + outcome.payload().length,
                     outcome.msgType(),
@@ -76,6 +90,7 @@ public final class KdcClientSession implements Runnable {
                     outcome.payload(),
                     settings.protocolKey()
             );
+            //发包
             WireFraming.writeFrame(s.getOutputStream(), outFrame);
             DistributedLogger.logEvent("KDC", "SEND", StatusCodes.SUCCESS, seq, outcome.msgType(),
                     String.valueOf(seq), "response bytes=" + outcome.payload().length);
@@ -88,7 +103,19 @@ public final class KdcClientSession implements Runnable {
         }
     }
 
+    // 从协议帧中提取序列号字段
     private static int readSeq(byte[] frameBody) {
         return ByteBuffer.wrap(Arrays.copyOfRange(frameBody, 8, 12)).order(BIG_ENDIAN).getInt();
+    }
+
+    private KdcServiceResult roleReject(String requestName, String expectedRole) {
+        return new KdcServiceResult(
+                ErrorPayload.of(
+                        StatusCodes.ERR_BAD_REQUEST,
+                        "ERR_WRONG_KDC_ROLE",
+                        requestName + " must be sent to " + expectedRole + ", current role=" + settings.role()
+                ).toJsonBytes(),
+                ProtocolConstants.MSG_ERR
+        );
     }
 }

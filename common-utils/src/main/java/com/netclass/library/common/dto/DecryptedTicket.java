@@ -1,7 +1,7 @@
 package com.netclass.library.common.dto;
 
 /**
- * TGT/ST content after the receiving side decrypts a ticket.
+ * DecryptedTicket - KDC/Server 解密票根后的统一视图（供认证服务使用）
  */
 public record DecryptedTicket(
         String clientId,

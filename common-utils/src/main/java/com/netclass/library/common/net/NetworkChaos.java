@@ -1,10 +1,12 @@
+/**
+ * NetworkChaos - 联调用的网络故障模拟（丢包、额外延迟）
+ *
+ * 由 client/server/kdc 的 network.drop.probability、network.extra.delay.ms 配置。
+ */
 package com.netclass.library.common.net;
 
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * Simulates unreliable network (design doc ~10% packet loss).
- */
 public final class NetworkChaos {
 
     private final double dropProbability;
@@ -19,16 +21,12 @@ public final class NetworkChaos {
         return new NetworkChaos(0.0, 0L);
     }
 
-    /**
-     * Call before send. @return true if this packet should be dropped (not sent).
-     */
+    /** 发送前调用：true 表示模拟丢包（不发/不处理） */
     public boolean shouldDropOutbound() {
         return dropProbability > 0 && ThreadLocalRandom.current().nextDouble() < dropProbability;
     }
 
-    /**
-     * Call after receive (or before processing). @return true if received packet should be discarded.
-     */
+    /** 接收后调用：true 表示模拟丢弃已收包 */
     public boolean shouldDropInbound() {
         return shouldDropOutbound();
     }

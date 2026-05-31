@@ -3,7 +3,7 @@ package com.netclass.library.common.dto;
 import com.google.gson.Gson;
 
 /**
- * Standard AP response body before it is encrypted into {@code encResponse}.
+ * ApResponsePayload - AP 业务响应明文（在 encResponse 内，Kc_v 解密后得到）
  */
 public record ApResponsePayload(
         int status,

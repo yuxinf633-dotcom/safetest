@@ -1,0 +1,7 @@
+# Copy to application-local.properties for local overrides.
+# application-local.properties is ignored by git.
+#
+# Server 在 192.168.129.1 上跑时，MySQL 仍连 224 统一库：
+jdbc.url=jdbc:mysql://192.168.129.224:3306/kerberos_library?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+jdbc.user=root
+jdbc.password=123456

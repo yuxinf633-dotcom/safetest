@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Structured business result embedded in AP responses.
+ * BusinessResultPayload - AP 响应中的结构化业务结果（列表/属性等，供 UI 展示）
  */
 public record BusinessResultPayload(
         String kind,

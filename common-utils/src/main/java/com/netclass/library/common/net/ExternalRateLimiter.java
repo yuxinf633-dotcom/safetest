@@ -1,12 +1,14 @@
+/**
+ * ExternalRateLimiter - 外网请求滑动窗口限流（ERR_FREQ_LIMIT）
+ *
+ * 帧头 flags bit0=1 时，Server/KDC 对同一 clientId 限制单位时间请求次数。
+ */
 package com.netclass.library.common.net;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Sliding-window rate limit for external-network requests (design doc ERR_FREQ_LIMIT).
- */
 public final class ExternalRateLimiter {
 
     private final int maxRequests;
@@ -18,9 +20,7 @@ public final class ExternalRateLimiter {
         this.windowMs = Math.max(1000L, windowMs);
     }
 
-    /**
-     * @return true if allowed; false if rate exceeded
-     */
+    /** @return true 允许；false 触发 ERR_FREQ_LIMIT */
     public boolean tryAcquire(String clientKey) {
         if (clientKey == null || clientKey.isBlank()) {
             clientKey = "_anonymous";

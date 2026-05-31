@@ -1,3 +1,9 @@
+/**
+ * PacketCodec - 24 字节固定帧头组帧与校验
+ *
+ * 帧结构：[12 字节前缀（含长度/msgType/flags/algo/seq）][12 字节 HMAC 标签][JSON payload]
+ * 三端 protocol.key.hex 必须一致，否则对端 ERR_MAC_INVALID 或静默丢包。
+ */
 package com.netclass.library.common.packet;
 
 import java.nio.ByteBuffer;
@@ -9,16 +15,17 @@ import static com.netclass.library.common.ProtocolConstants.HEADER_LENGTH;
 import static com.netclass.library.common.ProtocolConstants.HEADER_MAC_PREFIX_LENGTH;
 import static java.nio.ByteOrder.BIG_ENDIAN;
 
-/**
- * Builds and verifies the 24-byte fixed header (big-endian). Bytes 0–11 are signed; 12–23 hold the MAC tag.
- */
 public final class PacketCodec {
 
     private PacketCodec() {
     }
 
     /**
-     * @param totalBodyLength must equal {@code HEADER_LENGTH + payload.length} (used for sanity checks / logging)
+     * 组包函数：组装完整帧（帧头 prefix+mac + payload）
+     *
+     * @param totalBodyLength 须等于 HEADER_LENGTH + payload.length
+     * @param flagsByte       bit0=1 表示外网（影响限流等）
+     * @param protocolKey     与三端配置 protocol.key.hex 解析结果一致
      */
     public static byte[] buildFrame(
             int totalBodyLength,
@@ -64,19 +71,25 @@ public final class PacketCodec {
         return frame;
     }
 
+    /** 解包函数：校验帧头 MAC 并返回 JSON payload 字节 */
     public static byte[] verifyAndExtractPayload(byte[] frameBody, byte[] protocolKey) {
         if (frameBody.length < HEADER_LENGTH) {
             throw new IllegalArgumentException("frame too short");
         }
+        // 取协议头，参与 MAC 计算的帧头前半部分（前 12 字节）
         byte[] prefix = Arrays.copyOfRange(frameBody, 0, HEADER_MAC_PREFIX_LENGTH);
+        // 从帧头里取出对方发来的 MAC（12 到 24 字节）
         byte[] macOnWire = Arrays.copyOfRange(frameBody, HEADER_MAC_PREFIX_LENGTH, HEADER_LENGTH);
+        // 用收到的协议头 prefix 和本地 protocolKey 再算一遍 MAC
         byte[] macCalc = HeaderMac.sign(prefix, protocolKey);
         if (!MessageDigest.isEqual(macOnWire, macCalc)) {
             throw new SecurityException("ERR_MAC_INVALID: header integrity check failed");
         }
+        // 返回第 24 字节之后的 payload
         return Arrays.copyOfRange(frameBody, HEADER_LENGTH, frameBody.length);
     }
 
+    /** 读取帧头中的 totalBodyLength 字段（大端 uint16） */
     public static int readTotalBodyLengthField(byte[] frameBody) {
         if (frameBody.length < 2) {
             throw new IllegalArgumentException("frame too short");
@@ -84,15 +97,17 @@ public final class PacketCodec {
         return Short.toUnsignedInt(ByteBuffer.wrap(frameBody).order(BIG_ENDIAN).getShort(0));
     }
 
+    /** 读取消息类型字节（偏移 2） */
     public static byte readMsgType(byte[] frameBody) {
         return frameBody[2];
     }
 
-    /** Convenience: network flag bit0 in flags byte — caller maps to 0x00 / 0x01. */
+    /** flags 字节：bit0=1 表示外网 */
     public static byte flags(boolean externalNetwork) {
         return externalNetwork ? (byte) 0x01 : (byte) 0x00;
     }
 
+    /** 课设固定 DES */
     public static byte algoDefault() {
         return ALGO_DES;
     }

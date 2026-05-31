@@ -1,3 +1,8 @@
+/**
+ * DistributedLogger - 三机联调统一控制台日志（设计文档 §6.1）
+ *
+ * Client/KDC/Server 在 SEND、RECV、EXEC 时打印，便于对照 seq 与 msgType。
+ */
 package com.netclass.library.common.log;
 
 import com.netclass.library.common.StatusCodes;
@@ -6,9 +11,6 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
 
-/**
- * Unified log line for three-machine联调 (design doc §6.1).
- */
 public final class DistributedLogger {
 
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
@@ -17,6 +19,11 @@ public final class DistributedLogger {
     private DistributedLogger() {
     }
 
+    /**
+     * @param module    如 Client、KDC-AS、LibServer
+     * @param direction SEND / RECV / EXEC
+     * @param msgType   协议消息类型字节，无则 -1
+     */
     public static void logEvent(
             String module,
             String direction,
@@ -45,6 +52,7 @@ public final class DistributedLogger {
         }
     }
 
+    /** 附带 24 字节帧头十六进制，便于与 Wireshark/密文弹窗对照 */
     public static void logHeaderBytes(String module, String direction, int statusCode, int seq, byte[] header24, String detail) {
         String hex = header24 == null || header24.length == 0
                 ? "-"

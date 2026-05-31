@@ -5,7 +5,11 @@ import com.google.gson.JsonParser;
 
 import java.util.Optional;
 
-/** 客户端解析统一错误/业务 JSON 的轻量工具（依赖 gson，供 client/kdc/server 使用处自行引入）。 */
+/**
+ * ApiJson - 解析带 errorCode/status 的错误 JSON
+ *
+ * Client 在 AS/TGS/AP 收到非 200 时调用 tryParseError。
+ */
 public final class ApiJson {
 
     private ApiJson() {

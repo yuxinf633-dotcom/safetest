@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- 
+    Maven POM 配置文件
+    用于管理项目的依赖、构建配置、插件等
+-->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    
+     <!-- Maven 模型版本-->
     <modelVersion>4.0.0</modelVersion>
 
+    <!-- 父项目配置 -->
     <parent>
         <groupId>com.netclass.library</groupId>
         <artifactId>library-kerberos-parent</artifactId>
@@ -11,34 +18,54 @@
         <relativePath>../pom.xml</relativePath>
     </parent>
 
+    <!-- 当前项目配置 -->
     <artifactId>client</artifactId>
     <packaging>jar</packaging>
+    
+    <!-- 项目描述信息 -->
     <description>Swing client UI and Kerberos client flow</description>
 
+    <!-- 依赖管理 -->
     <dependencies>
+        <!-- 依赖1: 内部公共工具模块 -->
         <dependency>
             <groupId>com.netclass.library</groupId>
             <artifactId>common-utils</artifactId>
             <version>${project.version}</version>
         </dependency>
+        
+        <!-- 依赖2: Google Gson - JSON序列化/反序列化库 -->
         <dependency>
             <groupId>com.google.code.gson</groupId>
             <artifactId>gson</artifactId>
             <version>2.11.0</version>
+            <!-- 
+                作用: 将Java对象与JSON字符串相互转换
+                用途: 
+                - Kerberos消息的序列化/反序列化
+                - 与KDC和Library Server的数据交换
+            -->
         </dependency>
+        
+        <!-- 依赖3: FlatLaf -->
         <dependency>
             <groupId>com.formdev</groupId>
             <artifactId>flatlaf</artifactId>
             <version>3.5.2</version>
         </dependency>
+        
     </dependencies>
 
+    <!-- 构建配置 -->
     <build>
+        <!-- Maven插件配置 -->
         <plugins>
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
                 <configuration>
+                    <skip>false</skip>
+                    <!-- 程序入口：mvn -pl client exec:java 启动 ClientUI -->
                     <mainClass>com.netclass.library.client.ClientUI</mainClass>
                 </configuration>
             </plugin>

@@ -1,3 +1,8 @@
+/**
+ * RoleCodes - 用户角色与 KDC userLevel 映射
+ *
+ * userLevel: 1=读者, 2=馆员, 3=管理员
+ */
 package com.netclass.library.common;
 
 public final class RoleCodes {

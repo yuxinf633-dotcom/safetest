@@ -6,6 +6,11 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 
+/**
+ * MySQL 版电子资源仓库。
+ *
+ * <p>从 lib_resource_catalog 表读取电子资源信息，供查询和下载动作使用。</p>
+ */
 public final class JdbcResourceRepository implements ResourceRepository {
 
     private final JdbcSupport jdbc;
@@ -14,6 +19,7 @@ public final class JdbcResourceRepository implements ResourceRepository {
         this.jdbc = jdbc;
     }
 
+    /** 按 res_id 查询电子资源。 */
     @Override
     public ResourceEntity findById(int resourceId) {
         String sql = "SELECT res_id, res_name, req_level, biz_action_code, storage_path, summary_text "
@@ -33,6 +39,7 @@ public final class JdbcResourceRepository implements ResourceRepository {
         }
     }
 
+    /** 查询全部资源并在 Java 层按关键词和等级筛选。 */
     @Override
     public ResourceEntity findByHint(String hint, Integer levelFilter) {
         String sql = "SELECT res_id, res_name, req_level, biz_action_code, storage_path, summary_text "
@@ -58,6 +65,7 @@ public final class JdbcResourceRepository implements ResourceRepository {
         return null;
     }
 
+    /** 把 ResultSet 当前行转换成 ResourceEntity。 */
     private static ResourceEntity mapRow(ResultSet rs) throws Exception {
         return new ResourceEntity(
                 rs.getInt("res_id"),

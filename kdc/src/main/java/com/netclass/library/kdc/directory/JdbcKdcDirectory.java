@@ -35,38 +35,86 @@ public final class JdbcKdcDirectory implements KdcDirectory {
 
     @Override
     public Optional<KdcUserRecord> findUser(String userId) {
-        String sql = "SELECT user_id, password_hash, user_level, account_status, failed_login_count "
+        String sql = "SELECT user_id, password_hash, user_level, account_status, failed_login_count, rsa_public_key_pem "
+                + "FROM kdc_user_credentials WHERE user_id = ?";
+        String legacySql = "SELECT user_id, password_hash, user_level, account_status, failed_login_count "
                 + "FROM kdc_user_credentials WHERE user_id = ?";
         try (Connection c = open();
              PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, userId);
             try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    return Optional.empty();
-                }
-                if (rs.getInt("account_status") != 1) {
-                    return Optional.empty();
-                }
-                if (rs.getInt("failed_login_count") >= MAX_FAILURES) {
-                    System.err.println("[KDC-DB] account locked: " + userId);
-                    return Optional.empty();
-                }
-                return Optional.of(new KdcUserRecord(
-                        rs.getString("user_id"),
-                        rs.getString("password_hash").trim().toLowerCase(),
-                        rs.getInt("user_level")
-                ));
+                return readUserRecord(rs, userId, true);
             }
         } catch (Exception e) {
+            if (isUnknownColumn(e, "rsa_public_key_pem")) {
+                try (Connection c = open();
+                     PreparedStatement ps = c.prepareStatement(legacySql)) {
+                    ps.setString(1, userId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        return readUserRecord(rs, userId, false);
+                    }
+                } catch (Exception legacy) {
+                    System.err.println("[KDC-DB] findUser failed: " + legacy.getMessage());
+                    return Optional.empty();
+                }
+            }
             System.err.println("[KDC-DB] findUser failed: " + e.getMessage());
             return Optional.empty();
         }
     }
 
+    private static Optional<KdcUserRecord> readUserRecord(ResultSet rs, String userId, boolean hasRsaColumn)
+            throws SQLException {
+        if (!rs.next()) {
+            return Optional.empty();
+        }
+        if (rs.getInt("account_status") != 1) {
+            return Optional.empty();
+        }
+        if (rs.getInt("failed_login_count") >= MAX_FAILURES) {
+            System.err.println("[KDC-DB] account locked: " + userId);
+            return Optional.empty();
+        }
+        return Optional.of(new KdcUserRecord(
+                rs.getString("user_id"),
+                rs.getString("password_hash").trim().toLowerCase(),
+                rs.getInt("user_level"),
+                hasRsaColumn ? rs.getString("rsa_public_key_pem") : null
+        ));
+    }
+
+    private static boolean isUnknownColumn(Exception e, String column) {
+        String message = e.getMessage();
+        return message != null && message.contains("Unknown column") && message.contains(column);
+    }
+
+    private boolean hasColumn(String table, String column) {
+        String sql = "SELECT COUNT(*) FROM information_schema.COLUMNS "
+                + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?";
+        try (Connection c = open();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, table);
+            ps.setString(2, column);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getInt(1) > 0;
+            }
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     @Override
-    public boolean registerUser(String userId, String passwordHashHex, int userLevel, String displayName) {
+    public boolean registerUser(String userId, String passwordHashHex, int userLevel, String displayName,
+                                String rsaPublicKeyPem) {
+        if (rsaPublicKeyPem == null || rsaPublicKeyPem.isBlank()) {
+            return false;
+        }
         String role = userLevel >= 3 ? "ADMIN" : (userLevel >= 2 ? "LIBRARIAN" : "READER");
-        String sql = "INSERT INTO kdc_user_credentials (user_id, password_hash, user_level, role_code, display_name) "
+        boolean hasRsaColumn = hasColumn("kdc_user_credentials", "rsa_public_key_pem");
+        String sql = hasRsaColumn
+                ? "INSERT INTO kdc_user_credentials (user_id, password_hash, user_level, role_code, display_name, rsa_public_key_pem) "
+                + "VALUES (?, ?, ?, ?, ?, ?)"
+                : "INSERT INTO kdc_user_credentials (user_id, password_hash, user_level, role_code, display_name) "
                 + "VALUES (?, ?, ?, ?, ?)";
         try (Connection c = open();
              PreparedStatement ps = c.prepareStatement(sql)) {
@@ -75,11 +123,39 @@ public final class JdbcKdcDirectory implements KdcDirectory {
             ps.setInt(3, userLevel);
             ps.setString(4, role);
             ps.setString(5, displayName == null ? userId : displayName);
+            if (hasRsaColumn) {
+                ps.setString(6, rsaPublicKeyPem.trim());
+            }
             ps.executeUpdate();
             return true;
         } catch (Exception e) {
             System.err.println("[KDC-DB] registerUser: " + e.getMessage());
             return false;
+        }
+    }
+
+    @Override
+    public Optional<String> findUserPublicKeyPem(String userId) {
+        if (!hasColumn("kdc_user_credentials", "rsa_public_key_pem")) {
+            return Optional.empty();
+        }
+        String sql = "SELECT rsa_public_key_pem FROM kdc_user_credentials WHERE user_id = ? AND account_status = 1";
+        try (Connection c = open();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, userId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return Optional.empty();
+                }
+                String pem = rs.getString("rsa_public_key_pem");
+                if (pem == null || pem.isBlank()) {
+                    return Optional.empty();
+                }
+                return Optional.of(pem.trim());
+            }
+        } catch (Exception e) {
+            System.err.println("[KDC-DB] findUserPublicKeyPem failed: " + e.getMessage());
+            return Optional.empty();
         }
     }
 
