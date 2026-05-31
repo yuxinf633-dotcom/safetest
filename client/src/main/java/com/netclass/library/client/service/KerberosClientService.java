@@ -993,7 +993,7 @@ public final class KerberosClientService {
     private String buildAlgorithmHtml() {
         StringBuilder sb = new StringBuilder();
         sb.append(htmlHeading("DES 与 Kerberos 在本课设中的用法"));
-        htmlLine(sb, "对称算法", "DES/CBC/PKCS5Padding");
+        htmlLine(sb, "对称算法", "自实现 DES/ECB/NoPadding");
         htmlLine(sb, "会话密钥", "8 字节，由 KDC 在 encPart 中下发");
         htmlLine(sb, "线路上敏感字段", "Base64 包装的 DES 密文；外层 TCP 帧另有 MAC");
         htmlLine(sb, "密钥流转", "AS：口令派生密钥 → TGS：Kc_tgs → AP：Kc_v");

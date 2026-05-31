@@ -42,7 +42,7 @@ public final class SessionCrypto {
     // ==================== 基础加解密 ====================
 
     /**
-     * 加密明文，返回 IV||密文
+     * 使用自实现 DES-ECB-NoPadding 加密明文
      * 调用：AS/TGS 加密 encPart
      */
     public static byte[] seal(byte[] plaintext, byte[] sessionKey) {
@@ -50,7 +50,7 @@ public final class SessionCrypto {
     }
 
     /**
-     * 解密 IV||密文
+     * 使用自实现 DES-ECB-NoPadding 解密密文
      * 调用：AS/TGS 解密 encPart
      */
     public static byte[] unseal(byte[] sealed, byte[] sessionKey) throws GeneralSecurityException {

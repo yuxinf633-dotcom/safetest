@@ -150,7 +150,7 @@ public final class TicketGrantingService {
             );  //都转成Base64后组装响应
 
             // ⑥ 返回 TGS_REP
-            DistributedLogger.logEvent("KDC-TGS", "EXEC", StatusCodes.SUCCESS, 0,
+            DistributedLogger.logEvent("KDC-TGS刘紫妍", "EXEC", StatusCodes.SUCCESS, 0,
                     ProtocolConstants.MSG_TGS_REP, clientId, "ST issued");
             return new KdcServiceResult(rep.toJson().getBytes(StandardCharsets.UTF_8), ProtocolConstants.MSG_TGS_REP);
         } catch (Exception e) {

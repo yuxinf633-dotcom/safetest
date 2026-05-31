@@ -2,7 +2,7 @@
 
 ## 1. DES 加密要求
 
-本项目按课程要求固定使用 DES-CBC-PKCS5Padding：
+本项目按课程要求固定使用自实现 DES-ECB-NoPadding：
 
 - TGT 使用 KDC/TGS 长期 DES 密钥加密。
 - ST 使用 Library Server 长期 DES 密钥加密。

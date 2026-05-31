@@ -6,7 +6,7 @@ import java.util.Arrays;
  * DES 教学演示：完整 S 盒 + 16 轮 Feistel（不调用 {@link javax.crypto.Cipher}）。
  *
  * <p><b>仅用于课堂展示</b>：单块 64 位 ECB 逻辑，说明 IP、子密钥、S 盒、P 置换与轮函数。
- * 业务加解密仍走 {@link com.netclass.library.common.crypto.DesCbcPkcs5}（JDK）。</p>
+ * 业务加解密由 {@link com.netclass.library.common.crypto.DesCbcPkcs5} 分块调用本类，不依赖 JDK Cipher。</p>
  *
  * <p>说明：标准 DES 为 <b>16 轮</b> Feistel；部分课件简称为「多轮/十轮」示意，此处按 FIPS-46 实现 16 轮。</p>
  */
@@ -119,13 +119,16 @@ public final class DesCoreEducational {
         int[] left = Arrays.copyOfRange(bits, 0, 32);
         int[] right = Arrays.copyOfRange(bits, 32, 64);
         for (int round = 0; round < ROUNDS; round++) {
+            //先把旧的右半部分保存下来。
             int[] previousRight = right;
+            //新 R = 旧 L XOR F(旧 R, 本轮子密钥)
             right = xorBits(left, feistel(right, subkeys[round]));
+            //新 L = 旧 R
             left = previousRight;
         }
         int[] combined = new int[64];
         System.arraycopy(right, 0, combined, 0, 32);
-        System.arraycopy(left, 0, combined, 32, 32);
+        System.arraycopy(left, 0, combined, 32, 32);    //最终的右半部分放前面，左半部分放后面
         return bitsToBytes(permute(combined, FP));
     }
 
@@ -150,11 +153,12 @@ public final class DesCoreEducational {
     }
 
     /**
-     * 演示：对 6 位输入查指定 S 盒（老师现场可指 S1～S8）。
+     *
      *
      * @param boxIndex 0～7 对应 S1～S8
      * @param sixBits  0～63
      */
+    //查s盒，首尾两位，算行号；中间四位，算列号
     public static int sBoxLookup(int boxIndex, int sixBits) {
         if (boxIndex < 0 || boxIndex > 7) {
             throw new IllegalArgumentException("boxIndex must be 0..7");
@@ -166,8 +170,9 @@ public final class DesCoreEducational {
     }
 
     /**
-     * 演示：返回第 round（1～16）轮子密钥的 48 位十六进制摘要。
+     * 返回第 round（1～16）轮子密钥的 48 位十六进制摘要。
      */
+    //
     public static String subkeyHex(byte[] key8, int roundOneBased) {
         if (roundOneBased < 1 || roundOneBased > ROUNDS) {
             throw new IllegalArgumentException("round must be 1.." + ROUNDS);
@@ -176,6 +181,7 @@ public final class DesCoreEducational {
         return bits48ToHex(subkeys[roundOneBased - 1]);
     }
 
+    //轮函数 F
     private static int[] feistel(int[] right32, int[] subkey48) {
         int[] expanded = permute(right32, E);
         int[] mixed = xorBits(expanded, subkey48);
@@ -185,9 +191,13 @@ public final class DesCoreEducational {
             int val = sBoxLookup(i, chunk);
             intToBits(val, sOutput, i * 4);
         }
-        return permute(sOutput, P);
+        return permute(sOutput, P); //输出32 位结果
     }
 
+    //生成子密钥
+    //代码先把 8 字节密钥转成 64 位，再通过 PC1 置换得到 56 位，分成 C 和 D 两个 28 位部分。
+    //c0/d0第 1 轮左移 成c1/d1。合并成 56 位 C1D1。PC2 置换56 位 → 48 位，得到 第 1 轮子密钥 K1。
+    // 每一轮按照 SHIFTS 做循环左移，然后把 C 和 D 合并，再通过 PC2 置换压缩成 48 位，作为该轮子密钥。一共生成 16 个子密钥。
     private static int[][] generateSubkeys(byte[] key8) {
         int[] keyBits = permute(bytesToBits(key8), PC1);
         int[] c = Arrays.copyOfRange(keyBits, 0, 28);

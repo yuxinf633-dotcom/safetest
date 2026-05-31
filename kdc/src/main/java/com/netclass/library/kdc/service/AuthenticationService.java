@@ -110,7 +110,7 @@ public final class AuthenticationService {
                     Base64.getEncoder().encodeToString(encPartCipher)
             );
 
-            DistributedLogger.logEvent("KDC-AS", "EXEC", StatusCodes.SUCCESS, 0,
+            DistributedLogger.logEvent("KDC-AS刘紫妍", "EXEC", StatusCodes.SUCCESS, 0,
                     ProtocolConstants.MSG_AS_REP, userId, "TGT issued");
             return new KdcServiceResult(rep.toJson().getBytes(StandardCharsets.UTF_8), ProtocolConstants.MSG_AS_REP);
         } catch (Exception e) {

@@ -15,8 +15,8 @@ import java.util.HexFormat;
  * mvn -pl common-utils exec:java -Dexec.mainClass=com.netclass.library.common.crypto.edu.CryptoLabDemo
  * </pre>
  *
- * <p><b>注意</b>：Kerberos 业务仍使用 JDK 的 {@link DesCbcPkcs5} 与 {@link RsaDigitalSignature}，
- * 本类仅供老师检查 S 盒、轮函数、RSA 求 n/e/d 时使用。</p>
+ * <p><b>注意</b>：Kerberos 业务 DES 使用自实现的 {@link DesCbcPkcs5}，RSA 签名仍使用
+ * {@link RsaDigitalSignature}。本类可供老师检查 S 盒、轮函数、RSA 求 n/e/d 时使用。</p>
  */
 public final class CryptoLabDemo {
 
@@ -32,8 +32,8 @@ public final class CryptoLabDemo {
         demoRsa();
 
         System.out.println();
-        System.out.println("========== 3. 业务路径说明（实际联调仍走 JDK）==========");
-        System.out.println("  SessionCrypto / DesCbcPkcs5  → Cipher.getInstance(\"DES/CBC/PKCS5Padding\")");
+        System.out.println("========== 3. 业务路径说明 ==========");
+        System.out.println("  SessionCrypto / DesCbcPkcs5  → 自实现 DES/ECB/NoPadding");
         System.out.println("  RsaDigitalSignature          → Signature.getInstance(\"SHA256withRSA\")");
         System.out.println("  本演示包 crypto.edu.*        → 仅课堂展示，不参与 AS/TGS/AP 报文");
     }
